@@ -1,0 +1,110 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Scan {
+  id                   String          @id @default(cuid())
+  imageName            String
+  scannedAt            DateTime
+  finishedAt           DateTime        @default(now())
+  durationSeconds      Float?
+  toolVersion          String?
+  totalVulnerabilities Int
+  criticalCount        Int
+  highCount            Int
+  mediumCount          Int
+  lowCount             Int
+  source               String          @default("scan")
+  createdAt            DateTime        @default(now())
+  vulnerabilities      Vulnerability[]
+
+  @@index([scannedAt])
+  @@index([imageName])
+}
+
+model Vulnerability {
+  id               String  @id @default(cuid())
+  scanId           String
+  vulnerabilityId  String
+  packageName      String
+  installedVersion String
+  fixedVersion     String?
+  severity         String
+  title            String?
+  description      String?
+  primaryUrl       String?
+  scan             Scan    @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@unique([scanId, vulnerabilityId, packageName, installedVersion])
+  @@index([severity])
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id           String    @id
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId    String
+  providerId   String
+  accessToken  String?
+  refreshToken String?
+  idToken      String?
+  expiresAt    DateTime?
+  password     String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
