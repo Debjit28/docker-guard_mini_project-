@@ -18,3 +18,4 @@ __pycache__/
 venv/
 scanner/trivy-output*.json
 scanner/*-results.json
+test/
