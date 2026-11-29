@@ -1,6 +1,17 @@
 export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+export type ConfigSeverity = "HIGH" | "MEDIUM" | "LOW" | "INFO";
 
 export type ScanSource = "scan" | "demo";
+
+export interface DockerfileFinding {
+  id: string;
+  severity: ConfigSeverity;
+  title: string;
+  line: number;
+  instruction: string;
+  explanation: string;
+  recommendation: string;
+}
 
 export interface Vulnerability {
   id: string;
@@ -17,6 +28,8 @@ export interface Vulnerability {
 export interface Scan {
   id: string;
   imageName: string;
+  projectName?: string | null;
+  configFindings?: DockerfileFinding[];
   scannedAt: string;
   finishedAt: string;
   durationSeconds: number | null;

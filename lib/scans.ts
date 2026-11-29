@@ -1,7 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { databaseConfigured, getPrisma } from "@/lib/db";
 import { demoScans } from "@/lib/demo-data";
-import type { Overview, Scan, SeverityCounts, Vulnerability } from "@/lib/types";
+import type {
+  DockerfileFinding,
+  Overview,
+  Scan,
+  SeverityCounts,
+  Vulnerability,
+} from "@/lib/types";
 
 const DEMO_NOTICE_MISSING =
   "DATABASE_URL is not configured. Showing clearly labelled sample data only.";
@@ -32,10 +38,25 @@ export function summarize(scans: Scan[]): SeverityCounts {
   );
 }
 
+function toConfigFindings(value: Prisma.JsonValue | null): DockerfileFinding[] {
+  if (!Array.isArray(value)) return [];
+
+  const findings: DockerfileFinding[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    if (typeof record.id !== "string" || typeof record.severity !== "string") continue;
+    findings.push(record as unknown as DockerfileFinding);
+  }
+  return findings;
+}
+
 function toScan(record: PrismaScan): Scan {
   return {
     id: record.id,
     imageName: record.imageName,
+    projectName: record.projectName,
+    configFindings: toConfigFindings(record.configFindings),
     scannedAt: record.scannedAt.toISOString(),
     finishedAt: record.finishedAt.toISOString(),
     durationSeconds: record.durationSeconds,

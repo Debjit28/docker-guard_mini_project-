@@ -16,6 +16,8 @@ datasource db {
 model Scan {
   id                   String          @id @default(cuid())
   imageName            String
+  projectName          String?
+  configFindings       Json?
   scannedAt            DateTime
   finishedAt           DateTime        @default(now())
   durationSeconds      Float?

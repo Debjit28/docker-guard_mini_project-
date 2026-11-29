@@ -13,7 +13,9 @@ export function HistoryBrowser({ scans }: { scans: Scan[] }) {
     if (!needle) return scans;
     return scans.filter(
       (scan) =>
-        scan.imageName.toLowerCase().includes(needle) || scan.id.toLowerCase().includes(needle),
+        scan.imageName.toLowerCase().includes(needle) ||
+        (scan.projectName ?? "").toLowerCase().includes(needle) ||
+        scan.id.toLowerCase().includes(needle),
     );
   }, [query, scans]);
 

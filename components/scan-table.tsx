@@ -30,7 +30,7 @@ export function ScanTable({ scans, emptyMessage }: ScanTableProps) {
             <th scope="col" className="px-5 py-3 font-medium">Scanned at</th>
             <th scope="col" className="px-5 py-3 font-medium">Findings</th>
             <th scope="col" className="px-5 py-3 font-medium">Risk</th>
-            <th scope="col" className="px-5 py-3 font-medium">Source</th>
+            <th scope="col" className="px-5 py-3 font-medium">Status</th>
             <th scope="col" className="px-5 py-3 text-right font-medium">Report</th>
           </tr>
         </thead>
@@ -39,6 +39,9 @@ export function ScanTable({ scans, emptyMessage }: ScanTableProps) {
             <tr key={scan.id} className="transition hover:bg-slate-800/25">
               <td className="px-5 py-4">
                 <p className="font-medium text-slate-100">{scan.imageName}</p>
+                {scan.projectName && (
+                  <p className="mt-0.5 truncate text-xs text-cyan-300">{scan.projectName}</p>
+                )}
                 <p className="mt-0.5 text-xs text-slate-500">{scan.id}</p>
               </td>
               <td className="whitespace-nowrap px-5 py-4 text-slate-400">
@@ -62,7 +65,7 @@ export function ScanTable({ scans, emptyMessage }: ScanTableProps) {
                       : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
                   }`}
                 >
-                  {scan.source === "demo" ? "DEMO" : "REAL"}
+                  {scan.source === "demo" ? "SAMPLE · DEMO" : "COMPLETED · REAL"}
                 </span>
               </td>
               <td className="px-5 py-4 text-right">

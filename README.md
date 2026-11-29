@@ -1,8 +1,8 @@
 # DockerGuard
 
-DockerGuard is a beginner-friendly, full-stack **Docker image vulnerability scanner and security dashboard**. It uses Trivy to scan images **locally on your machine**, then uploads the parsed results to a Next.js API where they are validated and saved in a standard PostgreSQL database.
+DockerGuard is a beginner-friendly, full-stack **Dockerfile security scanner and image vulnerability dashboard**. In local development you upload a Dockerfile, confirm authorization, and DockerGuard analyzes it, builds it locally, scans the image with Trivy, and saves a real report automatically.
 
-> **Important:** Trivy is never executed on Vercel. Vercel hosts the dashboard and the upload API only. The dashboard is protected with **Better Auth** when a database is connected.
+> **Important:** Docker builds and Trivy are never executed on Vercel. Vercel hosts the dashboard, scan history, reports and the authenticated upload API. The dashboard is protected with **Better Auth** when a database is connected.
 
 ---
 
@@ -10,11 +10,11 @@ DockerGuard is a beginner-friendly, full-stack **Docker image vulnerability scan
 
 DockerGuard gives a small security team one place to:
 
+- Upload a Dockerfile and run the complete local analysis from the website.
+- Separate static **configuration findings** from real **image vulnerabilities**.
 - See how many images and vulnerabilities have been scanned.
-- Review critical, high, medium and low findings.
-- Browse a vulnerability distribution chart.
-- Open a detailed report for any saved scan.
-- Run a local scan and upload results with a secret bearer token.
+- Review critical, high, medium and low findings and a distribution chart.
+- Open a detailed report with deterministic recommendations for any saved scan.
 - Sign up/sign in with Better Auth when PostgreSQL is configured.
 - Explore the UI immediately using **clearly labelled demo data**, even before a real scan exists.
 
@@ -24,11 +24,12 @@ Sample results are never stored in the database and are always shown with a **DE
 
 ## 2. Problem statement
 
-Trivy needs access to a Docker daemon/image cache and a scanner binary. Serverless platforms such as Vercel do not provide that environment. Copying Trivy into a serverless function would be slow, fragile and insecure.
+Docker builds need a local Docker daemon, and Trivy needs access to the local image cache. Serverless platforms such as Vercel do not provide that environment. Running either from a serverless function would be slow, fragile and insecure.
 
 DockerGuard solves this by separating responsibilities:
 
-- **Local Python script:** runs Trivy safely, with a timeout, and exports JSON.
+- **Local-only Next.js route:** validates the uploaded Dockerfile, builds it in a temporary directory, then invokes the existing Python/Trivy pipeline.
+- **Python script:** runs Trivy safely, parses real JSON and uploads through the protected API.
 - **Next.js API:** authenticates dashboard requests with Better Auth, and authenticates CLI uploads with a bearer token.
 - **Dashboard:** reads saved reports from PostgreSQL with Prisma.
 
@@ -37,48 +38,47 @@ DockerGuard solves this by separating responsibilities:
 ## 3. Objectives
 
 1. Provide a professional dark-themed security dashboard.
-2. Keep the architecture deployable on Vercel without a Docker daemon.
-3. Store real scan reports in ordinary PostgreSQL with Prisma.
-4. Protect the dashboard and API with Better Auth sessions.
-5. Never allow unauthenticated or unvalidated uploads.
-6. Never present sample data as a real scan.
-7. Only scan Docker images the user is explicitly authorized to assess.
-8. Keep the project small enough to finish in four days.
+2. Let a normal user go from Dockerfile upload to security report without a terminal.
+3. Keep the deployed architecture on Vercel without a Docker daemon or Trivy.
+4. Store real scan reports in ordinary PostgreSQL with Prisma.
+5. Protect dashboard reads with Better Auth sessions and uploads with a bearer token.
+6. Never allow unauthenticated or unvalidated uploads.
+7. Never present sample data as a real scan or configuration findings as CVEs.
+8. Only build Dockerfiles the user is explicitly authorized to assess.
 
 ---
 
 ## 4. Architecture
 
 ```text
-Your computer (PowerShell or a NixOS shell)
-  |
-  |  1. python3 scanner/scan_image.py --image IMAGE --allow IMAGE
-  |  2. safe subprocess list -> trivy image --format json --output ...
-  |  3. parse JSON -> severity counts and vulnerability rows
-  |  4. HTTP POST + Authorization: Bearer <token>
-  v
-Vercel / Next.js App Router
-  /api/auth/*    -> Better Auth sign-up, sign-in, session and sign-out
-  /api/scans     -> session/bearer read check, bearer upload, zod validation, Prisma
-  /              -> dashboard (requires session when DB is configured)
-  /scanner       -> local scan instructions and generated command
-  /history       -> saved reports
-  /scans/[id]    -> detailed report
-  v
-Neon PostgreSQL (production) or local PostgreSQL
-  user, session, account, verification  (Better Auth)
-  Scan, Vulnerability                  (DockerGuard)
+LOCAL MODE (localhost Next.js development)
+  Browser -> /scanner -> upload Dockerfile + confirm authorization
+          -> POST /api/local-scan (session + local-only check, NDJSON stream)
+          -> static Dockerfile analysis -> temporary build directory
+          -> docker build with argv array, shell: false, generated image name
+          -> execFile(scanner/scan_image.py, argv array, shell: false, timeout)
+          -> Trivy JSON -> parsed findings
+          -> POST /api/scans with Authorization: Bearer <server token>
+          -> PostgreSQL -> dashboard, history and report pages
+
+DEPLOYED MODE (Vercel)
+  Vercel hosts: /api/auth/*, /api/scans, dashboard, history and reports
+  Authorized local machine: Python + Trivy -> HTTPS POST /api/scans
+  Vercel never runs Docker, Docker builds, Trivy or local processes.
 ```
 
 ### Safety rules used in this project
 
-- Trivy is launched with `subprocess.run([...])`; `shell=True` is never used.
-- User input is validated with an allowlist regex and an explicit authorization prefix list.
-- Trivy and the HTTP upload both use timeouts.
-- The CLI upload token is compared with `crypto.timingSafeEqual`.
+- Static Dockerfile analysis only reads text; it never executes Dockerfile instructions.
+- Docker and Python are invoked with `execFile` argv arrays and `shell: false`; no command is assembled from uploaded content or filenames.
+- `/api/local-scan` requires a Better Auth session, a loopback host, `NODE_ENV=development`, no Vercel environment and an explicit authorization confirmation.
+- Uploads are limited to 320 KB total, Dockerfiles to 256 KB and 500 lines; filenames must match a strict Dockerfile pattern.
+- Builds use a fresh temporary directory containing only the uploaded file, a generated image name, a 10-minute timeout and best-effort image/file cleanup.
+- Raw Docker and Trivy output is bounded and not exposed verbatim to the browser; ENV/ARG values are not included in findings.
+- Trivy and the HTTP upload use timeouts; the CLI upload token is compared with `crypto.timingSafeEqual` and is never passed through the browser.
 - Dashboard sessions are validated server-side with Better Auth on every protected page and API read.
 - Upload counts are recomputed by the server; client-supplied counts are ignored.
-- Request bodies are limited to 2 MB and at most 1,000 findings.
+- The upload API limits bodies to 2 MB and at most 1,000 findings.
 
 ---
 
@@ -92,7 +92,7 @@ Neon PostgreSQL (production) or local PostgreSQL
 | Database | PostgreSQL |
 | ORM | Prisma 6 |
 | Authentication | Better Auth with the Prisma adapter |
-| Scanner | Trivy, invoked from a local Python 3 script |
+| Scanner | Local Docker build + Trivy, invoked from a local Python 3 script |
 | Validation | Zod |
 | Hosting | Vercel |
 | Icons | lucide-react |
@@ -113,6 +113,7 @@ dockerguard/
 │  ├─ not-found.tsx              Missing report UI
 │  ├─ api/auth/[...all]/route.ts Better Auth request handler
 │  ├─ api/scans/route.ts         GET history / POST upload endpoint
+│  ├─ api/local-scan/route.ts    Local-only Dockerfile build/scan pipeline
 │  ├─ scanner/page.tsx           "/scanner" page
 │  ├─ history/page.tsx           "/history" page
 │  └─ scans/[id]/page.tsx        "/scans/[id]" detailed report
@@ -127,7 +128,7 @@ dockerguard/
 │  ├─ severity-badge.tsx         Coloured severity badge
 │  ├─ scan-table.tsx             Reusable scan table
 │  ├─ history-browser.tsx        Searchable history table
-│  └─ scanner-workbench.tsx      Image form, command generator and polling
+│  └─ scanner-workbench.tsx      Local scan form / deployed-mode notice
 ├─ lib/
 │  ├─ auth.ts                    Better Auth server instance
 │  ├─ auth-client.ts             Better Auth React client
@@ -135,6 +136,7 @@ dockerguard/
 │  ├─ types.ts                   Shared TypeScript types
 │  ├─ demo-data.ts               Clearly labelled sample reports
 │  ├─ db.ts                      Prisma client singleton and config checks
+│  ├─ dockerfile-analysis.ts     Deterministic static Dockerfile findings
 │  ├─ scans.ts                   Database reads and demo fallback
 │  └─ format.ts                  Date, number and severity formatting
 ├─ prisma/
@@ -166,18 +168,20 @@ Install:
 - Node.js 20.9 or newer: <https://nodejs.org/>
 - Python 3.10 or newer: <https://www.python.org/downloads/>
 - PostgreSQL 14 or newer: <https://www.postgresql.org/download/windows/>
+- Docker Engine/Desktop with a running local daemon: <https://docs.docker.com/get-docker/>
 - Trivy: check the available package name first, then install it.
 
 ```powershell
 python --version
 node --version
 npm --version
+docker --version
 winget search trivy
 winget install --id AquaSecurity.Trivy -e
 trivy --version
 ```
 
-If `winget` does not find Trivy, use the official installation instructions at <https://trivy.dev/latest/getting-started/installation/>.
+If `winget` does not find Trivy, use the official installation instructions at <https://trivy.dev/latest/getting-started/installation/>. Docker and Trivy are needed only for the local one-click workflow; deployed mode remains read-only for scanning.
 
 ### 7.2 Install the app
 
@@ -221,7 +225,9 @@ The root `.env` file is shared by Next.js, Prisma, Better Auth and the Python sc
 | `SCANNER_API_TOKEN` | API and Python script | Secret bearer token for `POST /api/scans`; server-side only |
 | `NEXT_PUBLIC_APP_URL` | Browser auth client and scanner page | Public app URL; safe to expose |
 | `DOCKERGUARD_API_URL` | Python script (local only) | Deployed origin; `/api/scans` is appended automatically |
-| `DOCKERGUARD_ALLOWED_PREFIXES` | Python script (local only) | Comma-separated list of images you are authorized to scan |
+| `DOCKERGUARD_ALLOWED_PREFIXES` | Python CLI (optional) | Comma-separated images authorized for manual CLI scans; the website uses the authorization checkbox instead |
+| `TRIVY_BINARY` | Local scan route (optional) | Full path to Trivy when it is not on `PATH` |
+| `PYTHON_BIN` | Local scan route (optional) | Python executable; defaults to `python3` |
 
 `SCAN_UPLOAD_TOKEN` is still accepted as a legacy alias for `SCANNER_API_TOKEN`, but new setups should use `SCANNER_API_TOKEN`. Never prefix a token with `NEXT_PUBLIC_`: anything with that prefix is embedded in the browser bundle. Never commit `.env`; it is already listed in `.gitignore`.
 
@@ -260,10 +266,11 @@ DATABASE_URL="postgresql://postgres:your-postgres-password@localhost:5432/docker
 
 ### 8.2 Apply migrations
 
-The repository already contains both migrations:
+The repository contains three migrations:
 
 1. `init` — `Scan` and `Vulnerability` tables
 2. `add_better_auth` — `user`, `session`, `account` and `verification` tables
+3. `add_dockerfile_report_fields` — optional `projectName` and `configFindings` columns on `Scan`
 
 Apply them with:
 
@@ -294,7 +301,8 @@ npm run db:generate
 
 `Scan` stores:
 
-- image name
+- image name and optional Dockerfile/project name
+- static configuration findings as JSON for Dockerfile-originated reports
 - scan timestamp
 - scan duration and tool version
 - total vulnerabilities
@@ -338,55 +346,68 @@ For local development against Neon, it is recommended to use a separate Neon **b
 
 ---
 
-## 9. How to scan an image
+## 9. Normal workflow: upload a Dockerfile
 
-### 9.1 Authorize the image first
+### 9.1 Complete one-click local scan
 
-DockerGuard refuses to scan an image unless it matches an explicit allow prefix. This is the authorization boundary of the tool.
+This is the normal user experience. No terminal, copied command, manual Python invocation or JSON upload is required.
 
-In `.env`:
+1. Start the app locally with `npm run dev`, sign in and open `/scanner`.
+2. Drag and drop a file named `Dockerfile` or ending in `.dockerfile`, or click to choose one.
+3. Tick the confirmation that you own or are authorized to assess the Dockerfile/project.
+4. Click **Analyze & Scan**.
+5. Watch real stages: validated → configuration analyzed → building image → scanning with Trivy → generating report.
+6. Open the generated report from the success card, `/history` or the dashboard.
 
-```env
-DOCKERGUARD_ALLOWED_PREFIXES="nginx,alpine,ghcr.io/my-org/"
-```
+The UI shows elapsed time but no fake percentage progress. The report contains:
 
-Or use the generated `--allow` flag, which authorizes exactly that one image:
+- **SECURITY OVERVIEW** with image, timestamp, Trivy version and actual severity counts;
+- **CONFIGURATION FINDINGS** from deterministic static Dockerfile rules, clearly not labelled CVEs;
+- **IMAGE VULNERABILITIES** parsed from actual Trivy JSON;
+- **RECOMMENDATIONS** derived only from the findings above.
+
+Static findings cover missing `USER`, explicit `USER root`, `latest`/unpinned base images, sensitive `ENV`/`ARG` key names without their values, `ADD` versus `COPY`, `chmod 777`, package installation without cache cleanup, remote scripts piped into a shell, and informational `HEALTHCHECK` guidance.
+
+### 9.2 Local mode vs deployed mode
+
+**Local mode** is active only when `NODE_ENV=development`, Vercel is not detected and the request comes from `localhost`, `127.0.0.1` or `::1`. The `/scanner` page then shows the upload form, and `POST /api/local-scan`:
+
+1. requires a Better Auth session and explicit authorization confirmation;
+2. validates filename, size, line count and the presence of `FROM`;
+3. analyzes the Dockerfile statically without executing its instructions;
+4. builds it with `docker build` in a fresh temporary directory using argv arrays, `shell: false`, a generated image name and a 10-minute timeout;
+5. invokes `scanner/scan_image.py` with `execFile` and argv arrays to run Trivy and parse real JSON;
+6. uploads through the existing protected `POST /api/scans` endpoint;
+7. attaches configuration findings to the saved Prisma report and streams stage events back to the browser;
+8. removes the temporary files and generated image where possible.
+
+**Deployed mode** is used on Vercel. There is no upload/scan button. Vercel hosts authentication, dashboard, history, reports and the upload API, but never runs Docker builds, Trivy or local processes. Use a local instance for one-click scanning, or the optional Python scanner below to upload reports to a deployed instance.
+
+### 9.3 Optional Python scanner
+
+The script remains available for advanced use and for uploading authorized scans to a deployed DockerGuard instance. It is not part of the normal local website workflow.
+
+Manual CLI scan against the local app:
 
 ```powershell
 python .\scanner\scan_image.py --image 'nginx:latest' --allow 'nginx:latest' --api-url 'http://localhost:3000/api/scans'
 ```
 
-Only scan images you own or are otherwise authorized to assess.
-
-### 9.2 Real scan against the local app
-
-Sign in to the dashboard first, then run:
-
-```powershell
-python .\scanner\scan_image.py --image 'nginx:latest' --allow 'nginx:latest' --api-url 'http://localhost:3000/api/scans'
-```
-
-Successful output includes the severity counts and a saved scan ID. Open the printed report URL in your signed-in browser.
-
-### 9.3 Save the raw Trivy JSON
+Save raw Trivy JSON from a real scan:
 
 ```powershell
 python .\scanner\scan_image.py --image 'alpine:3.19.1' --allow 'alpine' --save-json '.\trivy-report.json'
 ```
 
-The raw file is exported by Trivy itself. The script copies it out of its temporary directory before cleanup.
-
-### 9.4 Test the parser without Trivy
-
-`scanner/example-trivy.json` is a **sample file for parser testing only**. It is not a real scan result.
+Test the parser without Trivy or uploading:
 
 ```powershell
 python .\scanner\scan_image.py --image 'alpine:3.19.1' --allow 'alpine' --from-json '.\scanner\example-trivy.json' --dry-run
 ```
 
-Do **not** remove `--dry-run` for this sample file: uploading it would store parser test data as if it were a real scan. Only upload output produced by a real authorized Trivy run.
+`scanner/example-trivy.json` is sample data for parser testing only. Do **not** remove `--dry-run` for that file: uploading it would store test data as if it were a real scan.
 
-### 9.5 Useful script options
+Useful script options:
 
 ```text
 --image           Docker image to assess (required)
@@ -401,17 +422,7 @@ Do **not** remove `--dry-run` for this sample file: uploading it would store par
 --env-file        Use a different .env file
 ```
 
-### 9.6 How the web scanner works
-
-The **Start scan** button on `/scanner` does not run Trivy. It:
-
-1. validates the image name in the browser;
-2. generates a safe PowerShell command;
-3. waits for the local script to upload a report;
-4. polls `/api/scans` with your Better Auth session cookie every 15 seconds;
-5. shows the uploaded counts and links to the report.
-
-This keeps the deployed site honest: no browser or server component pretends to perform a scan it cannot perform.
+Only assess images you own or are otherwise authorized to assess.
 
 ---
 
@@ -426,7 +437,7 @@ Requires either:
 
 When no database is configured, this endpoint returns demo data without authentication.
 
-Returns the current mode (`database` or `demo`), counts and the latest 50 reports. Used by the scanner page for polling.
+Returns the current mode (`database` or `demo`), counts and the latest 50 reports. Used by dashboard, history and the scanner page.
 
 ### `POST /api/scans`
 
@@ -473,6 +484,39 @@ Responses:
 - `500`: database write failed.
 
 The server ignores any client-supplied severity counts and recomputes them from the validated findings. `imageName`, vulnerability fields and payload size (2 MB / 1,000 findings maximum) are validated before any database write. Duplicate findings are collapsed using the same key as the database unique constraint. `source` is always set to `scan`; demo data is never accepted through this endpoint.
+
+### `POST /api/local-scan`
+
+Local development only. Requires a Better Auth session cookie and a loopback host. The request is `multipart/form-data`:
+
+```text
+dockerfile:     file named Dockerfile or *.dockerfile (max 256 KB, max 500 lines)
+authorization:  "on" or "true"
+projectName:    optional display name
+```
+
+Successful validation returns `200 application/x-ndjson`, one JSON event per line:
+
+```text
+{"stage":"validated","message":"Dockerfile validated."}
+{"stage":"analyzed","message":"Configuration analyzed.","configFindings":[...]}
+{"stage":"building","message":"Building container image..."}
+{"stage":"built","message":"Container image built."}
+{"stage":"scanning","message":"Scanning image with Trivy..."}
+{"stage":"scanned","message":"Trivy scan completed."}
+{"stage":"generating","message":"Generating security report..."}
+{"stage":"complete","message":"Security report generated.","result":{...}}
+```
+
+Errors after streaming starts are sent as `{"stage":"error","error":"..."}`. Pre-stream JSON errors are:
+
+- `400`: missing/invalid file, invalid filename, invalid Dockerfile content.
+- `401`: no Better Auth session.
+- `403`: authorization confirmation missing.
+- `404`: production/Vercel or non-loopback request; the route refuses to start Docker or Trivy.
+- `413`: upload too large.
+
+The route never accepts a token from the browser. It passes the current local origin to the Python script, which reads `SCANNER_API_TOKEN` (or the legacy alias) from the server environment and uses the unchanged upload API.
 
 ### 10.1 Security and API testing with PowerShell
 
@@ -544,7 +588,7 @@ Demo mode rules:
 - **Next.js App Router on Vercel.** Server routes that use Prisma/Better Auth declare `runtime = "nodejs"`.
 - **Neon PostgreSQL.** The app uses the pooled URL; Prisma Migrate uses the direct URL. Both require TLS.
 - **Prisma without a Rust query engine.** `engineType = "client"` plus `@prisma/adapter-pg` removes platform-specific engine binaries, so the same generated client works on NixOS and Vercel. `scripts/prisma.mjs` supplies the NixOS engine paths for Prisma CLI commands when needed; on Vercel it calls Prisma directly.
-- **Trivy runs only on your own machine.** There is no Trivy binary, Docker daemon or scanner subprocess anywhere in the Next.js application. The deployed API only accepts already-parsed, validated JSON.
+- **Docker and Trivy run only on your own machine.** The local pipeline route refuses to run outside development/loopback. Deployed mode only displays or accepts already-parsed, validated reports through the authenticated upload API; it never exposes a start-scan control.
 - **Upload authentication.** `POST /api/scans` requires `Authorization: Bearer <SCANNER_API_TOKEN>`. The comparison uses `timingSafeEqual`, and the token is never prefixed with `NEXT_PUBLIC_`.
 - **Input validation.** Zod strict schemas, explicit image/digest checks, a 2 MB body cap and a 1,000-finding cap run before any database write. Counts are recomputed server-side.
 - **Honest demo data.** Demo scans live only in `lib/demo-data.ts`, carry `demo-` IDs and a **DEMO** badge, and are never inserted through the API.
@@ -666,30 +710,68 @@ npm run build
 npm run dev
 ```
 
-Then open the login and dashboard pages. Next, configure PostgreSQL, apply migrations and create an account. Finally, run the parser dry-run, then a real scan upload.
+Then open the login and dashboard pages. Next, configure PostgreSQL, apply migrations and create an account. Finally, upload a Dockerfile in local mode and open the generated report. The Python scanner remains an optional path for uploads to a deployed instance.
 
 ### Verification performed in this workspace
 
-On 2026-11-29, after the production-readiness changes, the following were actually run locally and passed:
+On 2026-11-29, the following checks were actually run locally and passed:
 
-- `npm install` (with `@prisma/adapter-pg`)
 - `npm run typecheck`
 - `npm run lint`
 - `npm run db:validate`
+- `npm run db:deploy` — applied `20261129_add_dockerfile_report_fields`
 - `npm run db:generate`
-- `npm run build` (plain command on NixOS, no extra shell invocation)
-- `POST /api/scans` without a bearer token → `401`
-- `POST /api/scans` with an incorrect bearer token → `401`
-- `POST /api/scans` with malformed JSON and a valid token → `400`
-- `POST /api/scans` with an invalid image name → `400`
-- `POST /api/scans` with an invalid severity → `400`
-- `POST /api/scans` with a >2 MB body → `413`
+- `npm run db:status` (earlier in this workspace)
+- `npm run build` — compiled successfully (final run: 3.0 s) and included `ƒ /api/local-scan`
+- `git diff --check`
+- Local `dockerguard` database created and owned by the configured role
+- Better Auth signup → `200`; user persisted; `GET /api/auth/get-session` → `200`
+- `POST /api/scans` tests: no token → `401`, wrong token → `401`, malformed JSON → `400`, invalid image → `400`, invalid severity → `400`, >2 MB body → `413`
 - Python `scanner/scan_image.py --from-json scanner/example-trivy.json --dry-run` succeeded
 - The scanner rejected a non-localhost `http://` API URL before uploading
 
-A valid payload reached the database-write step, but the workspace database denied access, so no successful Neon/Vercel upload was verified.
+Complete local Dockerfile workflow with a controlled file:
 
-**Not verified:** any Vercel deployment, Neon connectivity from Vercel, or a successful end-to-end upload. Do not claim those until you deploy and test them yourself.
+```dockerfile
+FROM alpine:3.19
+ENV API_TOKEN=dummy-value-not-a-real-secret
+RUN apk add --no-cache curl
+RUN chmod 777 /tmp
+USER root
+CMD ["sh", "-c", "sleep 3600"]
+```
+
+Actually observed:
+
+- Headless Chrome loaded `/scanner` with an active Better Auth session.
+- The file was selected in the browser and the browser sent `POST /api/local-scan` when **Analyze & Scan** was clicked.
+- Real stage transitions were observed: validated → configuration analyzed → building → scanning → generating → all stages done.
+- Success card displayed `/scans/cmx22a2t80000jshlz9hgawqt`, **3 configuration findings** and **10 image vulnerabilities**.
+- The saved report had `projectName: Dockerfile`, `source: scan`, 3 stored configuration findings and Trivy `Version: 0.72.0`.
+- Dashboard/history total findings went from `934` to `944` (delta `10`); the report appeared in `/history` and the dashboard.
+- `/history`, `/scans/[id]` and `/` all returned `200`.
+- The report contained **Configuration findings**, **Image vulnerabilities** and **Recommendations** sections.
+- The root-user, `chmod 777` and missing-`HEALTHCHECK` findings were present; the dummy `API_TOKEN` value was not exposed in the report.
+- A separate static-analysis check with a dummy `PASSWORD` declaration produced the sensitive-declaration finding without including the value in any finding.
+- No `dockerguard-scan:*` images remained after cleanup.
+
+Negative local endpoint tests:
+
+- Unauthenticated `POST /api/local-scan` → `401`
+- Missing authorization confirmation → `403`
+- Invalid filename (`README.md`) → `400`
+- Oversized Dockerfile (320,017 bytes) → `413`
+
+Production guard verification with `npm run start` on the production build:
+
+- `/scanner` → `200`, displayed **Deployed mode**, no local badge, no upload control and no **Analyze & Scan** button
+- `POST /api/local-scan` → `404`
+- `POST /api/local-scan` with `Host: example.com` → `404`
+- Signed-in `/api/scans` and saved report remained readable in `200` responses
+
+Earlier local image scans in this workspace produced 467 findings each for `nginx:latest` with Trivy `Version: 0.72.0`; those reports remain in history with `source: scan`.
+
+**Not verified:** any actual Vercel deployment or cloud-hosted database connection. Do not claim those until you deploy and test them yourself.
 
 ---
 
@@ -713,11 +795,12 @@ A valid payload reached the database-write step, but the workspace database deni
 
 ### Day 3 — Local scanner
 
-- Install Trivy.
+- Install Docker and Trivy.
 - Generate the upload token.
-- Run the parser dry-run.
-- Scan an authorized image and upload to the local app.
-- Open the generated report page.
+- Sign in, open `/scanner`, upload an authorized Dockerfile and confirm authorization.
+- Watch the real stages and open the generated report.
+- Inspect static configuration findings versus actual Trivy vulnerabilities.
+- Optionally run the parser dry-run or upload an authorized image from the CLI.
 
 ### Day 4 — Deploy and document
 
@@ -773,8 +856,8 @@ STRIDE analysis support:
 | Tampering | Modified scan payloads | Zod validation; server recomputes severity counts from findings |
 | Repudiation | No reliable upload ownership | Upload token is shared; per-user API tokens are a documented future improvement |
 | Information disclosure | Exposed secrets or database access | `.env` is ignored; no secret literals in source; PostgreSQL reads require a session or token |
-| Denial of service | Untrusted Docker images or oversized uploads | Authorization prefixes, Trivy timeout, 2 MB body limit, 1,000-finding limit |
-| Elevation of privilege | Untrusted image runs with host privileges | Local Trivy only reads images; non-root and resource-limit demos above document safe container execution |
+| Denial of service | Untrusted Dockerfiles, images or oversized uploads | 320 KB upload / 256 KB Dockerfile / 500-line limits, 10-minute build and scan timeouts, temp-directory isolation, 2 MB upload-body limit, 1,000-finding cap |
+| Elevation of privilege | `RUN` instructions execute during the local build; exposed Docker socket | Builds are local-only, require explicit authorization, use argv arrays and generated image names; the browser never receives Docker socket access |
 
 ---
 
@@ -784,9 +867,11 @@ Capture only what you actually executed. Do not create fake screenshots, edit Tr
 
 - [ ] **Dashboard** — signed-in dashboard with all six summary cards.
 - [ ] **Dashboard chart** — vulnerability distribution chart from real uploaded data.
-- [ ] **Real Trivy scan** — PowerShell output from `scan_image.py` while Trivy runs.
-- [ ] **Vulnerability counts** — the severity summary printed by the scanner and the matching dashboard cards.
-- [ ] **Scanner upload** — PowerShell output containing "Upload complete" and the saved scan ID.
+- [ ] **Dockerfile upload** — selected Dockerfile and real stage transitions in `/scanner`.
+- [ ] **Configuration findings** — report section labelled as static findings, not CVEs.
+- [ ] **Real Trivy scan** — scan stage and report tool version/image findings from an authorized build.
+- [ ] **Vulnerability counts** — report severity counts matching the dashboard cards.
+- [ ] **Scanner upload** — saved scan ID in the history page or report URL.
 - [ ] **Database persistence** — Prisma Studio or `psql` showing the same saved scan and findings.
 - [ ] **Scan history** — `/history` showing the uploaded report marked `REAL`.
 - [ ] **Detailed report** — `/scans/[id]` with ID, package, installed version, fixed version and severity columns.
@@ -796,6 +881,7 @@ Capture only what you actually executed. Do not create fake screenshots, edit Tr
 - [ ] **After scan** — Trivy output from the updated/hardened image scan.
 - [ ] **Authentication rejection** — `401` response from a missing or incorrect bearer token.
 - [ ] **Invalid input rejection** — `400` response from the invalid-input test.
+- [ ] **Local endpoint rejection** — `401`, `403`, `413` and production `404` responses from the local endpoint tests.
 - [ ] **Successful authenticated request** — `200` response from a valid token or signed-in session.
 - [ ] **Vercel deployment** — deployment success page and deployed dashboard, only if you actually deployed.
 
@@ -817,6 +903,10 @@ Capture only what you actually executed. Do not create fake screenshots, edit Tr
 | `Trivy exited with code ...` | Image not found, auth failure or registry issue | Verify the image name and Docker/registry access |
 | `Trivy timed out` | Slow network or large image | Re-run with `--timeout 600` |
 | `Refusing to scan ...` | Image not authorized | Add the image/prefix to `DOCKERGUARD_ALLOWED_PREFIXES` or use the generated `--allow` flag |
+| **Analyze & Scan** is disabled | No file selected, authorization not ticked, or scan running | Choose a valid Dockerfile, tick the confirmation and wait for the current scan |
+| Dockerfile upload rejected | Wrong filename, >256 KB, >500 lines, or no `FROM` | Use `Dockerfile`/`*.dockerfile`, reduce the file and add a `FROM` instruction |
+| `Docker build failed` | Docker daemon stopped or the Dockerfile needs files outside the uploaded context | Start Docker and make the Dockerfile self-contained; only the uploaded file is in the build context |
+| Scanner page shows deployed mode | Production build, Vercel or non-loopback host | Use `npm run dev` and open `localhost`, `127.0.0.1` or `::1` |
 | Report page says "Report not found" | Wrong ID or DB fallback | Open the link printed by the script; check database connection |
 | Chart is blank | No findings in the selected reports | Upload a scan with findings or inspect the demo data |
 | Prisma migration fails through Neon pooler | `DIRECT_URL` points to a `-pooler` host or is missing | Use the direct (unpooled) Neon URL for `DIRECT_URL`; run `npm run db:deploy` |
@@ -843,8 +933,11 @@ python .\scanner\scan_image.py --help
 ## 17. Limitations
 
 - Email/password sign-up is currently open to anyone who can reach the deployed app. Add an invite allowlist or disable public registration before exposing sensitive internal data.
-- Uploads use a shared bearer token, not a per-user identity.
-- Vercel cannot run Trivy; scanning requires a local machine with Docker/registry access.
+- Uploads use a shared bearer token, not a per-user identity; there is no explicit rate limiting or token rotation.
+- A local Dockerfile build intentionally executes its `RUN` instructions after explicit authorization. Only build files you trust/own; no per-build CPU or memory cap is applied to `docker build`.
+- Vercel cannot run Docker or Trivy; one-click scanning requires a local machine with a running Docker daemon and Trivy on `PATH` (or `TRIVY_BINARY` set).
+- Static Dockerfile analysis uses simple deterministic rules; it is not a complete linter and does not rewrite files.
+- No security score is calculated: an arbitrary formula would not improve the evidence.
 - Trivy findings depend on the current vulnerability database; re-scan images regularly.
 - The scanner handles container OS/package vulnerabilities by default. It does not perform runtime behavioural analysis.
 - Demo findings are illustrative examples and must not be used for compliance evidence.
@@ -862,7 +955,8 @@ python .\scanner\scan_image.py --help
 - Add a GitHub Action that scans images in CI and uploads reports.
 - Add SBOM generation and license scanning.
 - Add automatic re-scan scheduling on a trusted runner.
-- Add remediation guidance and ignore rules for accepted risks.
+- Add resource quotas for local `docker build` jobs.
+- Add ignore rules for accepted risks and richer Dockerfile lint rules.
 
 ---
 
@@ -870,6 +964,7 @@ python .\scanner\scan_image.py --help
 
 - Keep sample data labelled **DEMO** everywhere it appears.
 - Do not commit `.env`, tokens or raw customer scan data.
-- Do not run Trivy on Vercel.
+- Do not run Docker builds or Trivy on Vercel.
 - Never concatenate user input into a shell command.
-- Scan only images you are authorized to assess.
+- Build only Dockerfiles you are authorized to assess.
+- Keep static configuration findings separate from CVEs.
