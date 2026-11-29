@@ -1,21 +1,10 @@
-import {
-  ArrowLeft,
-  CalendarClock,
-  Container,
-  ExternalLink,
-  FileCode2,
-  Gauge,
-  Lightbulb,
-  ShieldCheck,
-  Wrench,
-} from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DemoBanner, InfoBanner } from "@/components/banners";
 import { PageHeader } from "@/components/page-header";
-import { SeverityBadge } from "@/components/severity-badge";
+import { StatCard } from "@/components/stat-card";
 import { buildRecommendations } from "@/lib/dockerfile-analysis";
-import { formatDateTime, formatDuration, formatNumber } from "@/lib/format";
+import { formatDateTime, formatDuration, formatNumber, severityColors } from "@/lib/format";
 import { getScanReport } from "@/lib/scans";
 import { requireSession } from "@/lib/session";
 import type { ConfigSeverity, DockerfileFinding, Severity } from "@/lib/types";
@@ -28,11 +17,11 @@ interface DetailPageProps {
 
 const severityOrder: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 
-const configSeverityStyles: Record<ConfigSeverity, string> = {
-  HIGH: "border-orange-500/40 bg-orange-500/15 text-orange-300",
-  MEDIUM: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-  LOW: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  INFO: "border-slate-500/40 bg-slate-500/15 text-slate-300",
+const configSeverityColors: Record<ConfigSeverity, string> = {
+  HIGH: severityColors.HIGH,
+  MEDIUM: severityColors.MEDIUM,
+  LOW: severityColors.LOW,
+  INFO: "#64748b",
 };
 
 export default async function ScanDetailPage({ params }: DetailPageProps) {
@@ -45,7 +34,7 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
       return (
         <>
           <PageHeader
-            eyebrow="Report"
+            eyebrow="Scan Report"
             title="Report unavailable"
             description="This report could not be loaded."
           />
@@ -57,173 +46,116 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
   }
 
   const isDemo = scan.source === "demo";
-  const counts = [
-    { label: "Total findings", value: scan.totalVulnerabilities, color: "text-white" },
-    { label: "Critical", value: scan.criticalCount, color: "text-rose-300" },
-    { label: "High", value: scan.highCount, color: "text-orange-300" },
-    { label: "Medium", value: scan.mediumCount, color: "text-amber-300" },
-    { label: "Low", value: scan.lowCount, color: "text-sky-300" },
-  ];
-
-  const sorted = [...scan.vulnerabilities].sort((a, b) => {
-    return severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity);
-  });
+  const sorted = [...scan.vulnerabilities].sort(
+    (a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity),
+  );
   const configFindings: DockerfileFinding[] = scan.configFindings ?? [];
   const recommendations = buildRecommendations(configFindings, scan.vulnerabilities);
 
   return (
     <>
-      <PageHeader
-        eyebrow={`Scan report · ${isDemo ? "DEMO" : "REAL"}`}
-        title={scan.imageName}
-        description={`Scanned ${formatDateTime(scan.scannedAt)} with ${scan.toolVersion ?? "an unknown Trivy version"}.`}
-      >
-        <Link href="/history" className="button-secondary w-full sm:w-auto">
-          <ArrowLeft className="h-4 w-4" />
-          Back to history
-        </Link>
-      </PageHeader>
+      <div className="mb-6 border-b border-slate-800 pb-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs text-slate-500">Scan report · {scan.id}</p>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
+              {scan.projectName ?? scan.imageName}
+            </h1>
+            {scan.projectName && (
+              <p className="mt-1 truncate font-mono text-xs text-slate-500">{scan.imageName}</p>
+            )}
+          </div>
+          <Link href="/history" className="text-xs font-medium text-slate-400 hover:text-white">
+            Back to history
+          </Link>
+        </div>
+
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
+          <div>
+            <dt className="text-slate-500">Scanned</dt>
+            <dd className="mt-0.5 text-slate-300">{formatDateTime(scan.scannedAt)}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-500">Scanner</dt>
+            <dd className="mt-0.5 text-slate-300">{scan.toolVersion ?? "Unknown"}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-500">Duration</dt>
+            <dd className="mt-0.5 text-slate-300">{formatDuration(scan.durationSeconds)}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-500">Status</dt>
+            <dd className="mt-0.5 flex items-center gap-2 text-slate-300">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${isDemo ? "bg-amber-500" : "bg-emerald-500"}`}
+                aria-hidden="true"
+              />
+              Completed · {isDemo ? "Sample" : "Real"}
+            </dd>
+          </div>
+        </dl>
+      </div>
 
       {isDemo && notice && <DemoBanner message={notice} />}
       {!isDemo && notice && <InfoBanner message={notice} />}
 
-      <div className="mb-3 flex items-center gap-2">
-        <ShieldCheck className="h-4 w-4 text-cyan-400" />
-        <h2 className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-          Security overview
-        </h2>
-      </div>
-
-      <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        {counts.map((item) => (
-          <div key={item.label} className="panel p-4">
-            <p className="text-xs uppercase tracking-wider text-slate-500">{item.label}</p>
-            <p className={`mt-2 text-2xl font-semibold ${item.color}`}>{formatNumber(item.value)}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="panel p-5 lg:col-span-2">
-          <h2 className="mb-4 text-sm font-semibold text-white">Scan details</h2>
-          <dl className="grid gap-4 sm:grid-cols-2">
-            <div className="flex items-start gap-3">
-              <Container className="mt-0.5 h-4 w-4 text-cyan-400" />
-              <div>
-                <dt className="text-xs text-slate-500">Image</dt>
-                <dd className="mt-0.5 break-all text-sm text-slate-200">{scan.imageName}</dd>
-              </div>
-            </div>
-            {scan.projectName && (
-              <div className="flex items-start gap-3">
-                <FileCode2 className="mt-0.5 h-4 w-4 text-cyan-400" />
-                <div>
-                  <dt className="text-xs text-slate-500">Project / Dockerfile</dt>
-                  <dd className="mt-0.5 break-all text-sm text-slate-200">{scan.projectName}</dd>
-                </div>
-              </div>
-            )}
-            <div className="flex items-start gap-3">
-              <CalendarClock className="mt-0.5 h-4 w-4 text-cyan-400" />
-              <div>
-                <dt className="text-xs text-slate-500">Scanned at</dt>
-                <dd className="mt-0.5 text-sm text-slate-200">{formatDateTime(scan.scannedAt)}</dd>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <Gauge className="mt-0.5 h-4 w-4 text-cyan-400" />
-              <div>
-                <dt className="text-xs text-slate-500">Scan duration</dt>
-                <dd className="mt-0.5 text-sm text-slate-200">{formatDuration(scan.durationSeconds)}</dd>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <Wrench className="mt-0.5 h-4 w-4 text-cyan-400" />
-              <div>
-                <dt className="text-xs text-slate-500">Scanner</dt>
-                <dd className="mt-0.5 text-sm text-slate-200">{scan.toolVersion ?? "—"}</dd>
-              </div>
-            </div>
-          </dl>
+      <section>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-100">Summary</h2>
+          <p className="text-xs text-slate-500">
+            {formatNumber(scan.totalVulnerabilities)} image vulnerabilities · {configFindings.length}{" "}
+            configuration findings
+          </p>
         </div>
-
-        <div className="panel p-5">
-          <h2 className="mb-4 text-sm font-semibold text-white">Report identity</h2>
-          <div className="space-y-3 text-sm">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">Report ID</span>
-              <span className="break-all font-mono text-xs text-slate-300">{scan.id}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">Source</span>
-              <span
-                className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${
-                  isDemo
-                    ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                }`}
-              >
-                {isDemo ? "DEMO" : "REAL"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">Findings stored</span>
-              <span className="text-slate-200">{scan.vulnerabilities.length}</span>
-            </div>
-          </div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-4 border-y border-slate-800 py-4">
+          <StatCard label="Critical" value={formatNumber(scan.criticalCount)} tone="CRITICAL" />
+          <StatCard label="High" value={formatNumber(scan.highCount)} tone="HIGH" />
+          <StatCard label="Medium" value={formatNumber(scan.mediumCount)} tone="MEDIUM" />
+          <StatCard label="Low" value={formatNumber(scan.lowCount)} tone="LOW" />
         </div>
       </section>
 
-      <section className="panel mt-6 overflow-hidden">
-        <div className="panel-header">
-          <div className="flex items-center gap-2">
-            <FileCode2 className="h-4 w-4 text-cyan-400" />
-            <div>
-              <h2 className="text-sm font-semibold text-white">Configuration findings</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Static Dockerfile analysis · not CVEs · {configFindings.length} findings
-              </p>
-            </div>
-          </div>
+      <section className="mt-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-100">Configuration findings</h2>
+          <p className="text-xs text-slate-500">Static Dockerfile analysis · not CVEs</p>
         </div>
 
         {configFindings.length === 0 ? (
-          <div className="px-5 py-10 text-center text-sm text-slate-400">
-            No configuration findings were recorded for this report.
-          </div>
+          <p className="mt-3 text-sm text-slate-500">No configuration findings recorded.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left text-sm">
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-800/80 text-xs uppercase tracking-wider text-slate-500">
-                  <th scope="col" className="px-5 py-3 font-medium">Severity</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Finding</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Dockerfile line</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Explanation</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Recommendation</th>
+                <tr className="border-y border-slate-800 text-xs font-medium text-slate-500">
+                  <th scope="col" className="py-2.5 pr-4 font-medium">Severity</th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">Finding</th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">Location</th>
+                  <th scope="col" className="pl-4 py-2.5 font-medium">Recommendation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-slate-800/70">
                 {configFindings.map((item) => (
-                  <tr key={item.id} className="align-top transition hover:bg-slate-800/25">
-                    <td className="px-5 py-4">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${configSeverityStyles[item.severity]}`}
-                      >
-                        {item.severity}
+                  <tr key={item.id} className="align-top">
+                    <td className="py-3 pr-4">
+                      <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs text-slate-300">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: configSeverityColors[item.severity] }}
+                          aria-hidden="true"
+                        />
+                        {item.severity.toLowerCase()}
                       </span>
                     </td>
-                    <td className="px-5 py-4">
+                    <td className="px-4 py-3">
                       <p className="font-medium text-slate-100">{item.title}</p>
-                      <p className="mt-1 font-mono text-xs text-slate-500">{item.instruction}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500">{item.explanation}</p>
                     </td>
-                    <td className="px-5 py-4 font-mono text-xs text-slate-300">
-                      {item.line === 0 ? "—" : item.line}
+                    <td className="px-4 py-3 font-mono text-xs text-slate-400">
+                      {item.line === 0 ? "—" : `line ${item.line}`}
+                      <span className="mt-1 block text-slate-600">{item.instruction}</span>
                     </td>
-                    <td className="max-w-sm px-5 py-4 text-xs leading-relaxed text-slate-400">
-                      {item.explanation}
-                    </td>
-                    <td className="max-w-sm px-5 py-4 text-xs leading-relaxed text-slate-300">
+                    <td className="pl-4 py-3 text-xs leading-relaxed text-slate-300">
                       {item.recommendation}
                     </td>
                   </tr>
@@ -234,68 +166,63 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
         )}
       </section>
 
-      <section className="panel mt-6 overflow-hidden">
-        <div className="panel-header">
-          <div>
-            <h2 className="text-sm font-semibold text-white">Image vulnerabilities</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Highest severity first · {scan.vulnerabilities.length} unique findings
-            </p>
-          </div>
+      <section className="mt-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-100">Vulnerabilities</h2>
+          <p className="text-xs text-slate-500">
+            {scan.vulnerabilities.length} unique findings · highest severity first
+          </p>
         </div>
 
         {sorted.length === 0 ? (
-          <div className="px-5 py-12 text-center text-sm text-emerald-400">
-            No vulnerabilities were found in this image.
-          </div>
+          <p className="mt-3 text-sm text-slate-500">No image vulnerabilities were found in this scan.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left text-sm">
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-800/80 text-xs uppercase tracking-wider text-slate-500">
-                  <th scope="col" className="px-5 py-3 font-medium">Severity</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Vulnerability ID</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Package</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Installed</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Fixed in</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Details</th>
+                <tr className="border-y border-slate-800 text-xs font-medium text-slate-500">
+                  <th scope="col" className="py-2.5 pr-4 font-medium">CVE</th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">Package</th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">Installed</th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">Fixed</th>
+                  <th scope="col" className="pl-4 py-2.5 font-medium">Severity</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-slate-800/70">
                 {sorted.map((vulnerability) => (
-                  <tr key={vulnerability.id} className="align-top transition hover:bg-slate-800/25">
-                    <td className="px-5 py-4">
-                      <SeverityBadge severity={vulnerability.severity} />
-                    </td>
-                    <td className="px-5 py-4">
+                  <tr key={vulnerability.id} className="align-top">
+                    <td className="py-3 pr-4">
                       <p className="font-medium text-slate-100">{vulnerability.vulnerabilityId}</p>
+                      <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+                        {vulnerability.title ?? "No title provided by the scanner"}
+                      </p>
                       {vulnerability.primaryUrl && (
                         <a
                           href={vulnerability.primaryUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="mt-1 inline-flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300"
+                          className="mt-1 inline-block text-xs text-accent hover:text-accent-hover"
                         >
-                          Reference <ExternalLink className="h-3 w-3" />
+                          Reference
                         </a>
                       )}
                     </td>
-                    <td className="px-5 py-4 text-slate-300">{vulnerability.packageName}</td>
-                    <td className="px-5 py-4 font-mono text-xs text-slate-300">
+                    <td className="px-4 py-3 text-slate-300">{vulnerability.packageName}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-400">
                       {vulnerability.installedVersion}
                     </td>
-                    <td className="px-5 py-4 font-mono text-xs text-slate-300">
-                      {vulnerability.fixedVersion ?? (
-                        <span className="text-slate-500">No fix available</span>
-                      )}
+                    <td className="px-4 py-3 font-mono text-xs text-slate-400">
+                      {vulnerability.fixedVersion ?? <span className="text-slate-600">No fix</span>}
                     </td>
-                    <td className="max-w-md px-5 py-4 text-xs leading-relaxed text-slate-400">
-                      <p className="font-medium text-slate-300">
-                        {vulnerability.title ?? "No title provided by the scanner"}
-                      </p>
-                      {vulnerability.description && (
-                        <p className="mt-1 line-clamp-3">{vulnerability.description}</p>
-                      )}
+                    <td className="pl-4 py-3">
+                      <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs text-slate-300">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: severityColors[vulnerability.severity] }}
+                          aria-hidden="true"
+                        />
+                        {vulnerability.severity.toLowerCase()}
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -305,25 +232,19 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
         )}
       </section>
 
-      <section className="panel mt-6 p-5">
-        <div className="flex items-center gap-2">
-          <Lightbulb className="h-4 w-4 text-cyan-400" />
-          <h2 className="text-sm font-semibold text-white">Recommendations</h2>
-        </div>
-        <p className="mt-1 text-xs text-slate-500">
-          Deterministic actions derived from the findings above. No vulnerability is invented or
-          scored by an LLM.
-        </p>
-        <ul className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-          {recommendations.map((item) => (
-            <li
-              key={item}
-              className="rounded-lg border border-slate-800 bg-ink-950/50 px-4 py-3 text-xs leading-relaxed text-slate-300"
-            >
+      <section className="mt-8">
+        <h2 className="text-sm font-semibold text-slate-100">Recommendations</h2>
+        <p className="mt-1 text-xs text-slate-500">Derived only from the findings above.</p>
+        <ol className="mt-3 divide-y divide-slate-800 border-y border-slate-800">
+          {recommendations.map((item, index) => (
+            <li key={item} className="flex gap-4 py-3 text-sm leading-relaxed text-slate-300">
+              <span className="shrink-0 font-mono text-xs text-slate-600">
+                {String(index + 1).padStart(2, "0")}
+              </span>
               {item}
             </li>
           ))}
-        </ul>
+        </ol>
       </section>
     </>
   );

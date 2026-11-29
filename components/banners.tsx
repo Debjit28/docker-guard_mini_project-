@@ -1,16 +1,11 @@
-import { AlertTriangle, Info } from "lucide-react";
-
 export function DemoBanner({ message }: { message: string }) {
   return (
     <div
       role="status"
-      className="mb-6 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+      className="mb-6 border-l-2 border-amber-500/70 bg-amber-500/5 px-4 py-3 text-sm text-slate-300"
     >
-      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-      <div>
-        <p className="font-semibold">Demo data — not a real scan</p>
-        <p className="mt-0.5 text-amber-200/80">{message}</p>
-      </div>
+      <p className="font-medium text-amber-200">Demo data — not a real scan</p>
+      <p className="mt-0.5 text-xs text-slate-400">{message}</p>
     </div>
   );
 }
@@ -19,10 +14,9 @@ export function InfoBanner({ message }: { message: string }) {
   return (
     <div
       role="status"
-      className="mb-6 flex items-start gap-3 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100"
+      className="mb-6 border-l-2 border-slate-600 bg-slate-800/30 px-4 py-3 text-sm text-slate-300"
     >
-      <Info className="mt-0.5 h-5 w-5 shrink-0" />
-      <p>{message}</p>
+      {message}
     </div>
   );
 }

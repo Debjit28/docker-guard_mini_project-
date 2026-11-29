@@ -1,4 +1,3 @@
-import { AlertTriangle, Boxes, Bug, Circle, Flame, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { DemoBanner, InfoBanner } from "@/components/banners";
 import { PageHeader } from "@/components/page-header";
@@ -18,87 +17,45 @@ export default async function DashboardPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Security overview"
+        eyebrow="Overview"
         title="Dashboard"
-        description="A consolidated view of Docker image findings. Real uploads and clearly labelled sample data are always shown separately."
+        description="Vulnerability findings from analyzed container images."
       >
         <Link href="/scanner" className="button-primary w-full sm:w-auto">
-          Scan an image
+          New scan
         </Link>
       </PageHeader>
 
       {overview.mode === "demo" && overview.notice && <DemoBanner message={overview.notice} />}
       {overview.mode === "database" && overview.notice && <InfoBanner message={overview.notice} />}
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          label="Images scanned"
-          value={formatNumber(overview.imagesScanned)}
-          hint={`${formatNumber(overview.scans.length)} reports in view`}
-          icon={Boxes}
-          accent="border-cyan-500/30 bg-cyan-500/10 text-cyan-300"
-        />
-        <StatCard
-          label="Total vulnerabilities"
-          value={formatNumber(overview.counts.total)}
-          hint="Across all reports in view"
-          icon={Bug}
-          accent="border-violet-500/30 bg-violet-500/10 text-violet-300"
-        />
-        <StatCard
-          label="Critical"
-          value={formatNumber(overview.counts.critical)}
-          hint="Fix these first"
-          icon={ShieldAlert}
-          accent="border-rose-500/30 bg-rose-500/10 text-rose-300"
-        />
-        <StatCard
-          label="High"
-          value={formatNumber(overview.counts.high)}
-          hint="Elevated risk"
-          icon={Flame}
-          accent="border-orange-500/30 bg-orange-500/10 text-orange-300"
-        />
-        <StatCard
-          label="Medium"
-          value={formatNumber(overview.counts.medium)}
-          hint="Plan a remediation"
-          icon={AlertTriangle}
-          accent="border-amber-500/30 bg-amber-500/10 text-amber-300"
-        />
-        <StatCard
-          label="Low"
-          value={formatNumber(overview.counts.low)}
-          hint="Track and review"
-          icon={Circle}
-          accent="border-sky-500/30 bg-sky-500/10 text-sky-300"
-        />
+      <section className="grid grid-cols-2 gap-x-6 gap-y-5 border-b border-slate-800 pb-6 sm:grid-cols-3 lg:grid-cols-6">
+        <StatCard label="Images scanned" value={formatNumber(overview.imagesScanned)} />
+        <StatCard label="Total vulnerabilities" value={formatNumber(overview.counts.total)} />
+        <StatCard label="Critical" value={formatNumber(overview.counts.critical)} tone="CRITICAL" />
+        <StatCard label="High" value={formatNumber(overview.counts.high)} tone="HIGH" />
+        <StatCard label="Medium" value={formatNumber(overview.counts.medium)} tone="MEDIUM" />
+        <StatCard label="Low" value={formatNumber(overview.counts.low)} tone="LOW" />
       </section>
 
-      <section className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-5">
-        <div className="panel xl:col-span-2">
-          <div className="panel-header">
-            <div>
-              <h2 className="text-sm font-semibold text-white">Vulnerability distribution</h2>
-              <p className="mt-0.5 text-xs text-slate-500">By severity, all reports in view</p>
-            </div>
+      <section className="panel mt-6 overflow-hidden">
+        <div className="panel-header">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">Recent scans</h2>
+            <p className="mt-0.5 text-xs text-slate-500">Newest saved reports</p>
           </div>
-          <div className="p-5">
-            <SeverityChart counts={overview.counts} />
-          </div>
+          <Link href="/history" className="text-xs font-medium text-accent hover:text-accent-hover">
+            View all
+          </Link>
         </div>
+        <ScanTable scans={overview.scans.slice(0, 5)} />
+      </section>
 
-        <div className="panel xl:col-span-3">
-          <div className="panel-header">
-            <div>
-              <h2 className="text-sm font-semibold text-white">Recent scan history</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Newest uploads and sample reports</p>
-            </div>
-            <Link href="/history" className="text-xs font-semibold text-cyan-400 hover:text-cyan-300">
-              View all →
-            </Link>
-          </div>
-          <ScanTable scans={overview.scans.slice(0, 5)} />
+      <section className="panel mt-6 p-4 sm:p-5">
+        <h2 className="text-sm font-semibold text-slate-100">Vulnerability distribution</h2>
+        <p className="mt-0.5 text-xs text-slate-500">By severity across reports in view</p>
+        <div className="mt-4">
+          <SeverityChart counts={overview.counts} />
         </div>
       </section>
     </>

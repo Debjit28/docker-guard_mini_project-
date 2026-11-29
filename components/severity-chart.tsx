@@ -13,16 +13,12 @@ export function SeverityChart({ counts }: { counts: SeverityCounts }) {
   ].filter((item) => item.value > 0);
 
   if (data.length === 0) {
-    return (
-      <div className="flex h-[260px] items-center justify-center text-sm text-slate-500">
-        No vulnerabilities to chart yet.
-      </div>
-    );
+    return <p className="py-10 text-center text-sm text-slate-500">No findings to chart.</p>;
   }
 
   return (
-    <div>
-      <div className="h-[260px] w-full">
+    <div className="grid gap-4 sm:grid-cols-[220px_1fr] sm:items-center">
+      <div className="h-[200px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
@@ -31,9 +27,9 @@ export function SeverityChart({ counts }: { counts: SeverityCounts }) {
               nameKey="name"
               cx="50%"
               cy="50%"
-              innerRadius={64}
-              outerRadius={100}
-              paddingAngle={3}
+              innerRadius={58}
+              outerRadius={88}
+              paddingAngle={2}
               stroke="none"
             >
               {data.map((item) => (
@@ -42,9 +38,9 @@ export function SeverityChart({ counts }: { counts: SeverityCounts }) {
             </Pie>
             <Tooltip
               contentStyle={{
-                backgroundColor: "#0b1120",
-                border: "1px solid #1e293b",
-                borderRadius: "12px",
+                backgroundColor: "#101317",
+                border: "1px solid #1d2229",
+                borderRadius: "4px",
                 color: "#e2e8f0",
                 fontSize: "12px",
               }}
@@ -53,21 +49,21 @@ export function SeverityChart({ counts }: { counts: SeverityCounts }) {
           </PieChart>
         </ResponsiveContainer>
       </div>
-      <div className="mt-2 grid grid-cols-2 gap-3">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
         {data.map((item) => (
-          <div key={item.name} className="flex items-center justify-between gap-2 text-xs">
-            <span className="flex items-center gap-2 text-slate-400">
+          <div key={item.name} className="flex items-center justify-between gap-3">
+            <dt className="flex items-center gap-2 text-slate-400">
               <span
-                className="h-2.5 w-2.5 rounded-full"
+                className="h-1.5 w-1.5 rounded-full"
                 style={{ backgroundColor: item.color }}
                 aria-hidden="true"
               />
               {item.name}
-            </span>
-            <span className="font-semibold text-slate-200">{item.value}</span>
+            </dt>
+            <dd className="font-medium tabular-nums text-slate-200">{item.value}</dd>
           </div>
         ))}
-      </div>
+      </dl>
     </div>
   );
 }

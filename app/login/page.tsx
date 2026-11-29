@@ -10,9 +10,9 @@ export default function LoginPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Access control"
+        eyebrow="Access"
         title="Sign in"
-        description="Create the first account or sign in to view real scan reports. Demo mode stays available without login when no database is configured."
+        description="Sign in to view saved scan reports. New accounts can be created here when authentication is configured."
       />
       <AuthForm databaseReady={databaseConfigured()} authReady={authConfigured()} />
     </>

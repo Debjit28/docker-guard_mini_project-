@@ -1,15 +1,5 @@
 "use client";
 
-import {
-  CheckCircle2,
-  Circle,
-  FileCode2,
-  Loader2,
-  ScanLine,
-  ShieldCheck,
-  TriangleAlert,
-  UploadCloud,
-} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -52,9 +42,9 @@ const maxFileBytes = 256_000;
 const stages: Array<{ key: StageKey; label: string }> = [
   { key: "validated", label: "Dockerfile validated" },
   { key: "analyzed", label: "Configuration analyzed" },
-  { key: "building", label: "Building container image..." },
-  { key: "scanning", label: "Scanning image with Trivy..." },
-  { key: "generating", label: "Generating security report..." },
+  { key: "building", label: "Building image" },
+  { key: "scanning", label: "Vulnerability scan" },
+  { key: "generating", label: "Saving report" },
 ];
 
 const initialStages: Record<StageKey, StageState> = {
@@ -73,6 +63,12 @@ function formatBytes(bytes: number): string {
 function elapsedLabel(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function stageSymbol(state: StageState): string {
+  if (state === "done") return "✓";
+  if (state === "active") return "●";
+  return "○";
 }
 
 export function ScannerWorkbench({ mode }: { mode: Mode }) {
@@ -213,61 +209,41 @@ export function ScannerWorkbench({ mode }: { mode: Mode }) {
 
   if (mode === "deployed") {
     return (
-      <div className="panel overflow-hidden">
-        <div className="panel-header">
-          <div>
-            <h2 className="text-sm font-semibold text-white">Dockerfile Security Scanner</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Local build and Trivy scanning are unavailable in deployed mode.
-            </p>
-          </div>
-          <span className="hidden items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs text-sky-300 sm:inline-flex">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Deployed mode
-          </span>
+      <section className="panel">
+        <div className="border-b border-slate-800 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-100">Dockerfile Analysis</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Local build and Trivy scanning are unavailable in deployed mode.
+          </p>
         </div>
-        <div className="p-5">
-          <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-100">
-            Vercel hosts authentication, scan history and reports, but it never runs Docker builds,
-            Trivy or local processes. Use the local scanner on an authorized machine to upload real
-            reports to this deployment.
-          </div>
-          <div className="mt-4 grid grid-cols-1 gap-3 text-xs leading-relaxed text-slate-400 sm:grid-cols-3">
-            <p>
-              <span className="font-semibold text-slate-200">Deployed:</span> read and share saved
-              security reports.
-            </p>
-            <p>
-              <span className="font-semibold text-slate-200">Local:</span> upload a Dockerfile and
-              let DockerGuard build and scan it.
-            </p>
-            <p>
-              <span className="font-semibold text-slate-200">Secure:</span> the upload API still
-              requires a server-side bearer token.
-            </p>
-          </div>
+        <div className="px-4 py-4 text-sm leading-relaxed text-slate-400">
+          <p>
+            Vercel hosts authentication, scan history and reports. It never runs Docker builds,
+            Trivy or local processes.
+          </p>
+          <p className="mt-2">
+            Use a local instance to analyze a Dockerfile, or upload a report from an authorized
+            local scanner.
+          </p>
         </div>
-      </div>
+      </section>
     );
   }
 
   return (
-    <div className="panel overflow-hidden">
-      <div className="panel-header">
+    <section className="panel overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
         <div>
-          <h2 className="text-sm font-semibold text-white">Dockerfile Security Scanner</h2>
+          <h2 className="text-sm font-semibold text-slate-100">Dockerfile Analysis</h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Upload a Dockerfile. DockerGuard validates it, analyzes the configuration, builds it
-            locally and scans the image with Trivy.
+            Upload a Dockerfile to inspect configuration and scan the resulting image for known
+            vulnerabilities.
           </p>
         </div>
-        <span className="hidden items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs text-cyan-300 sm:inline-flex">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          Local mode
-        </span>
+        <span className="hidden text-xs text-slate-500 sm:block">Local mode</span>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-2">
+      <div className="grid gap-6 p-4 sm:p-5 lg:grid-cols-2">
         <form onSubmit={(event) => void handleSubmit(event)}>
           <input
             ref={inputRef}
@@ -277,9 +253,7 @@ export function ScannerWorkbench({ mode }: { mode: Mode }) {
             onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
           />
 
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
+          <div
             onDragOver={(event) => {
               event.preventDefault();
               setDragging(true);
@@ -290,42 +264,39 @@ export function ScannerWorkbench({ mode }: { mode: Mode }) {
               setDragging(false);
               selectFile(event.dataTransfer.files?.[0] ?? null);
             }}
-            disabled={phase === "running"}
-            className={`flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition ${
-              dragging
-                ? "border-cyan-400 bg-cyan-500/10"
-                : "border-slate-700 bg-ink-950/40 hover:border-cyan-500/60"
-            } ${phase === "running" ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded-md border border-dashed px-4 py-5 transition ${
+              dragging ? "border-accent bg-accent/5" : "border-slate-700"
+            } ${phase === "running" ? "pointer-events-none opacity-60" : ""}`}
           >
-            <UploadCloud className="h-8 w-8 text-cyan-400" />
-            <span className="mt-3 text-sm font-medium text-slate-200">
-              Drag &amp; drop Dockerfile
-            </span>
-            <span className="mt-1 text-xs text-slate-500">or click to choose a file</span>
-          </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                disabled={phase === "running"}
+                className="button-secondary"
+              >
+                Select Dockerfile
+              </button>
+              <span className="text-xs text-slate-500">or drop a Dockerfile here</span>
+            </div>
+          </div>
 
           {file && (
-            <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-800 bg-ink-950/60 px-3 py-2">
-              <FileCode2 className="h-4 w-4 shrink-0 text-cyan-400" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-slate-200">{file.name}</p>
-                <p className="mt-0.5 text-xs text-slate-500">Selected · {formatBytes(file.size)}</p>
-              </div>
-            </div>
+            <p className="mt-3 truncate text-xs text-slate-400">
+              {file.name} <span className="text-slate-600">· {formatBytes(file.size)}</span>
+            </p>
           )}
 
-          <label className="mt-4 flex items-start gap-3 rounded-lg border border-slate-800 bg-ink-950/50 p-3 text-xs leading-relaxed text-slate-300">
+          <label className="mt-4 flex items-start gap-2.5 text-xs leading-relaxed text-slate-400">
             <input
               type="checkbox"
               checked={authorized}
               onChange={(event) => setAuthorized(event.target.checked)}
               disabled={phase === "running"}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-cyan-400"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-accent"
             />
-            <span>
-              I confirm I own this Dockerfile/project or am explicitly authorized to build and
-              assess it. I understand its instructions will run locally during the build.
-            </span>
+            I own or have permission to assess this Dockerfile. Its instructions will run locally
+            during the build.
           </label>
 
           <button
@@ -333,133 +304,91 @@ export function ScannerWorkbench({ mode }: { mode: Mode }) {
             disabled={!file || !authorized || phase === "running"}
             className="button-primary mt-4 w-full"
           >
-            {phase === "running" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ScanLine className="h-4 w-4" />
-            )}
-            {phase === "running" ? "Analyzing..." : "Analyze & Scan"}
+            {phase === "running" ? "Analyzing…" : "Analyze & Scan"}
           </button>
 
           {message && (
-            <div
-              className={`mt-4 rounded-lg border px-4 py-3 text-sm ${
-                phase === "success"
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-                  : phase === "error"
-                    ? "border-rose-500/30 bg-rose-500/10 text-rose-200"
-                    : "border-cyan-500/30 bg-cyan-500/10 text-cyan-100"
-              }`}
+            <p
               role={phase === "error" ? "alert" : "status"}
+              className={`mt-4 border-l-2 px-3 py-2 text-xs leading-relaxed ${
+                phase === "success"
+                  ? "border-emerald-500/60 text-emerald-200"
+                  : phase === "error"
+                    ? "border-rose-500/60 text-rose-200"
+                    : "border-slate-600 text-slate-300"
+              }`}
             >
-              <p className="flex items-start gap-2">
-                {phase === "success" ? (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                ) : phase === "error" ? (
-                  <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                ) : (
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-                )}
-                {message}
-              </p>
-            </div>
+              {message}
+            </p>
           )}
 
           {result && (
-            <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-white">Security report ready</p>
-                  <p className="mt-0.5 truncate font-mono text-xs text-slate-400">
-                    {result.imageName}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {configCount} configuration finding{configCount === 1 ? "" : "s"} ·{" "}
-                    {result.totalVulnerabilities} image vulnerabilities
-                  </p>
-                </div>
-                <Link href={result.reportUrl} className="button-secondary">
+            <div className="mt-4 border-t border-slate-800 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-slate-100">Report saved</p>
+                <Link
+                  href={result.reportUrl}
+                  className="text-sm font-medium text-accent hover:text-accent-hover"
+                >
                   Open report
                 </Link>
               </div>
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-lg bg-ink-950/60 p-3 text-center">
-                  <p className="text-xl font-semibold text-white">{result.totalVulnerabilities}</p>
-                  <p className="text-xs text-slate-500">Total</p>
-                </div>
-                <div className="rounded-lg bg-ink-950/60 p-3 text-center">
-                  <p className="text-xl font-semibold text-rose-300">{result.criticalCount}</p>
-                  <p className="text-xs text-slate-500">Critical</p>
-                </div>
-                <div className="rounded-lg bg-ink-950/60 p-3 text-center">
-                  <p className="text-xl font-semibold text-orange-300">{result.highCount}</p>
-                  <p className="text-xs text-slate-500">High</p>
-                </div>
-                <div className="rounded-lg bg-ink-950/60 p-3 text-center">
-                  <p className="text-xl font-semibold text-amber-300">{result.mediumCount}</p>
-                  <p className="text-xs text-slate-500">Medium</p>
-                </div>
-              </div>
+              <p className="mt-1 truncate font-mono text-xs text-slate-500">{result.imageName}</p>
+              <p className="mt-1 text-xs text-slate-400">
+                {configCount} configuration finding{configCount === 1 ? "" : "s"} ·{" "}
+                {result.totalVulnerabilities} image vulnerabilities
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Critical {result.criticalCount} · High {result.highCount} · Medium {result.mediumCount} · Low {result.lowCount}
+              </p>
             </div>
           )}
         </form>
 
         <div>
           <div className="mb-3 flex items-center justify-between gap-3">
-            <p className="text-sm font-medium text-slate-300">Analysis progress</p>
+            <h3 className="text-sm font-medium text-slate-200">Status</h3>
             {phase === "running" && (
-              <span className="text-xs text-slate-500">Elapsed {elapsedLabel(elapsedSeconds)}</span>
+              <span className="text-xs tabular-nums text-slate-500">
+                Elapsed {elapsedLabel(elapsedSeconds)}
+              </span>
             )}
           </div>
 
-          <ol className="space-y-2">
+          <ol className="space-y-2.5">
             {stages.map((stage) => {
               const state = stageStates[stage.key];
               return (
-                <li
-                  key={stage.key}
-                  className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm ${
-                    state === "active"
-                      ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-100"
-                      : state === "done"
-                        ? "border-emerald-500/20 bg-emerald-500/5 text-emerald-200"
-                        : "border-slate-800 bg-ink-950/40 text-slate-500"
-                  }`}
-                >
-                  {state === "done" ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  ) : state === "active" ? (
-                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                  ) : (
-                    <Circle className="h-4 w-4 shrink-0" />
-                  )}
-                  {stage.label}
+                <li key={stage.key} className="flex items-start gap-3 text-sm">
+                  <span
+                    className={`w-4 shrink-0 text-center ${
+                      state === "active"
+                        ? "text-accent"
+                        : state === "done"
+                          ? "text-slate-300"
+                          : "text-slate-600"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {stageSymbol(state)}
+                  </span>
+                  <span
+                    className={
+                      state === "pending" ? "text-slate-500" : "text-slate-200"
+                    }
+                  >
+                    {stage.label}
+                  </span>
                 </li>
               );
             })}
           </ol>
 
-          <div className="mt-4 space-y-3 text-xs leading-relaxed text-slate-400">
-            <p>
-              Dockerfile instructions are analyzed statically. They are never executed for the
-              analysis step.
-            </p>
-            <p>
-              The local build runs in a temporary directory with a generated image name. No shell
-              command is built from your file or its name.
-            </p>
-            <p>
-              Raw Docker build output is not shown to the browser. Trivy findings are parsed from
-              real JSON and stored in PostgreSQL.
-            </p>
-          </div>
-
-          <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-            Vercel never runs Docker or Trivy. Deployed environments only display reports uploaded
-            by authorized local scanners.
-          </div>
+          <p className="mt-5 text-xs leading-relaxed text-slate-500">
+            Builds and scans run locally. Deployed environments only display saved reports.
+          </p>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

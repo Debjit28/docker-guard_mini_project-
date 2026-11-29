@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, Loader2, LockKeyhole, ShieldCheck } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -64,24 +64,19 @@ export function AuthForm({ databaseReady, authReady }: AuthFormProps) {
   return (
     <div className="panel mx-auto w-full max-w-md overflow-hidden">
       <div className="panel-header">
-        <div className="flex items-center gap-2">
-          <LockKeyhole className="h-4 w-4 text-cyan-400" />
-          <div>
-            <h1 className="text-sm font-semibold text-white">
-              {mode === "signup" ? "Create your account" : "Sign in to DockerGuard"}
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Protected with Better Auth and PostgreSQL
-            </p>
-          </div>
+        <div>
+          <h1 className="text-sm font-semibold text-slate-100">
+            {mode === "signup" ? "Create account" : "Sign in"}
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500">DockerGuard access</p>
         </div>
       </div>
 
       <div className="p-5">
         {!ready && (
-          <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-            Authentication is not configured yet. The dashboard remains available in clearly
-            labelled demo mode until you set the database and auth variables.
+          <div className="mb-4 border-l-2 border-amber-500/70 bg-amber-500/5 px-3 py-2 text-xs text-slate-400">
+            Authentication is not configured. Configure the database and auth variables to enable
+            sign-in.
           </div>
         )}
 
@@ -134,24 +129,18 @@ export function AuthForm({ databaseReady, authReady }: AuthFormProps) {
           </div>
 
           {error && (
-            <p role="alert" className="flex items-start gap-2 text-sm text-rose-300">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <p role="alert" className="border-l-2 border-rose-500/60 pl-3 text-sm text-rose-200">
               {error}
             </p>
           )}
           {success && (
-            <p role="status" className="flex items-start gap-2 text-sm text-emerald-300">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <p role="status" className="border-l-2 border-emerald-500/60 pl-3 text-sm text-emerald-200">
               {success}
             </p>
           )}
 
           <button type="submit" disabled={loading || !ready} className="button-primary w-full">
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ShieldCheck className="h-4 w-4" />
-            )}
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             {mode === "signup" ? "Create account" : "Sign in"}
           </button>
         </form>
@@ -163,15 +152,13 @@ export function AuthForm({ databaseReady, authReady }: AuthFormProps) {
             setError("");
             setSuccess("");
           }}
-          className="mt-4 w-full text-center text-xs font-medium text-cyan-400 hover:text-cyan-300"
+          className="mt-4 w-full text-center text-xs font-medium text-accent hover:text-accent-hover"
         >
-          {mode === "signin"
-            ? "Need an account? Create one"
-            : "Already have an account? Sign in"}
+          {mode === "signin" ? "Need an account? Create one" : "Already have an account? Sign in"}
         </button>
 
         <Link href="/" className="mt-4 block text-center text-xs text-slate-500 hover:text-slate-300">
-          Continue to demo dashboard
+          Back to dashboard
         </Link>
       </div>
     </div>

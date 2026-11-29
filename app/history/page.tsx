@@ -17,9 +17,9 @@ export default async function HistoryPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Reports"
+        eyebrow="Scan History"
         title="Scan history"
-        description="Browse saved reports, filter by image, and open any report to inspect individual vulnerabilities."
+        description="Saved reports from analyzed images and Dockerfiles."
       />
 
       {overview.mode === "demo" && overview.notice && <DemoBanner message={overview.notice} />}

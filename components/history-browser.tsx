@@ -21,7 +21,7 @@ export function HistoryBrowser({ scans }: { scans: Scan[] }) {
 
   return (
     <div>
-      <div className="border-b border-slate-800/80 px-5 py-4">
+      <div className="border-b border-slate-800 px-4 py-3">
         <label htmlFor="history-search" className="sr-only">
           Search by image name or scan ID
         </label>
@@ -32,7 +32,7 @@ export function HistoryBrowser({ scans }: { scans: Scan[] }) {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search image name or scan ID..."
+            placeholder="Search reports"
             className="input-field py-2 pl-9"
           />
         </div>
