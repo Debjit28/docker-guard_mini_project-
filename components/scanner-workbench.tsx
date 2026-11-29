@@ -47,7 +47,7 @@ export function ScannerWorkbench({ apiUrl }: { apiUrl: string }) {
       if (match) {
         setResult(match);
         setPhase("success");
-        setMessage("Upload received. The report is now saved in Neon PostgreSQL.");
+        setMessage("Upload received. The report is now saved in PostgreSQL.");
         setPollError("");
         return true;
       }

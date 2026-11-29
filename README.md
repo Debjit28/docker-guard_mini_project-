@@ -1,8 +1,8 @@
 # DockerGuard
 
-DockerGuard is a beginner-friendly, full-stack **Docker image vulnerability scanner and security dashboard**. It uses Trivy to scan images **locally on your machine**, then uploads the parsed results to a deployed Next.js API where they are validated and saved in Neon PostgreSQL.
+DockerGuard is a beginner-friendly, full-stack **Docker image vulnerability scanner and security dashboard**. It uses Trivy to scan images **locally on your machine**, then uploads the parsed results to a Next.js API where they are validated and saved in a standard PostgreSQL database.
 
-> **Important:** Trivy is never executed on Vercel. Vercel hosts the dashboard and the upload API only.
+> **Important:** Trivy is never executed on Vercel. Vercel hosts the dashboard and the upload API only. The dashboard is protected with **Better Auth** when a database is connected.
 
 ---
 
@@ -14,7 +14,8 @@ DockerGuard gives a small security team one place to:
 - Review critical, high, medium and low findings.
 - Browse a vulnerability distribution chart.
 - Open a detailed report for any saved scan.
-- Run a local scan and upload the results with a secret bearer token.
+- Run a local scan and upload results with a secret bearer token.
+- Sign up/sign in with Better Auth when PostgreSQL is configured.
 - Explore the UI immediately using **clearly labelled demo data**, even before a real scan exists.
 
 Sample results are never stored in the database and are always shown with a **DEMO** badge and a warning banner.
@@ -28,8 +29,8 @@ Trivy needs access to a Docker daemon/image cache and a scanner binary. Serverle
 DockerGuard solves this by separating responsibilities:
 
 - **Local Python script:** runs Trivy safely, with a timeout, and exports JSON.
-- **Next.js API:** authenticates, validates and stores the already-parsed JSON.
-- **Dashboard:** reads saved reports from Neon PostgreSQL and displays them.
+- **Next.js API:** authenticates dashboard requests with Better Auth, and authenticates CLI uploads with a bearer token.
+- **Dashboard:** reads saved reports from PostgreSQL with Prisma.
 
 ---
 
@@ -37,11 +38,12 @@ DockerGuard solves this by separating responsibilities:
 
 1. Provide a professional dark-themed security dashboard.
 2. Keep the architecture deployable on Vercel without a Docker daemon.
-3. Store real scan reports in Neon PostgreSQL with Prisma.
-4. Never allow unauthenticated or unvalidated uploads.
-5. Never present sample data as a real scan.
-6. Only scan Docker images the user is explicitly authorized to assess.
-7. Keep the project small enough to finish in four days.
+3. Store real scan reports in ordinary PostgreSQL with Prisma.
+4. Protect the dashboard and API with Better Auth sessions.
+5. Never allow unauthenticated or unvalidated uploads.
+6. Never present sample data as a real scan.
+7. Only scan Docker images the user is explicitly authorized to assess.
+8. Keep the project small enough to finish in four days.
 
 ---
 
@@ -56,11 +58,16 @@ PowerShell on your computer
   |  4. HTTP POST + Authorization: Bearer <token>
   v
 Vercel / Next.js App Router
-  /api/scans  -> zod validation -> Prisma -> Neon PostgreSQL
-  /           -> dashboard
-  /scanner    -> local scan instructions and generated command
-  /history    -> saved reports
-  /scans/[id] -> detailed report
+  /api/auth/*    -> Better Auth sign-up, sign-in, session and sign-out
+  /api/scans     -> session/bearer read check, bearer upload, zod validation, Prisma
+  /              -> dashboard (requires session when DB is configured)
+  /scanner       -> local scan instructions and generated command
+  /history       -> saved reports
+  /scans/[id]    -> detailed report
+  v
+PostgreSQL
+  user, session, account, verification  (Better Auth)
+  Scan, Vulnerability                  (DockerGuard)
 ```
 
 ### Safety rules used in this project
@@ -68,7 +75,8 @@ Vercel / Next.js App Router
 - Trivy is launched with `subprocess.run([...])`; `shell=True` is never used.
 - User input is validated with an allowlist regex and an explicit authorization prefix list.
 - Trivy and the HTTP upload both use timeouts.
-- The bearer token is compared with `crypto.timingSafeEqual`.
+- The CLI upload token is compared with `crypto.timingSafeEqual`.
+- Dashboard sessions are validated server-side with Better Auth on every protected page and API read.
 - Upload counts are recomputed by the server; client-supplied counts are ignored.
 - Request bodies are limited to 2 MB and at most 1,000 findings.
 
@@ -81,8 +89,9 @@ Vercel / Next.js App Router
 | Frontend | Next.js 15 App Router, React 19, TypeScript |
 | Styling | Tailwind CSS 3 |
 | Charts | Recharts |
-| Database | Neon PostgreSQL |
+| Database | PostgreSQL |
 | ORM | Prisma 6 |
+| Authentication | Better Auth with the Prisma adapter |
 | Scanner | Trivy, invoked from a local Python 3 script |
 | Validation | Zod |
 | Hosting | Vercel |
@@ -95,17 +104,21 @@ Vercel / Next.js App Router
 ```text
 dockerguard/
 ├─ app/
-│  ├─ layout.tsx                 Root layout, sidebar and global shell
+│  ├─ layout.tsx                 Root layout, sidebar and auth controls
 │  ├─ globals.css                Tailwind directives and shared styles
 │  ├─ page.tsx                   "/" dashboard
+│  ├─ login/page.tsx             "/login" sign-up/sign-in page
 │  ├─ loading.tsx                Route loading indicator
 │  ├─ error.tsx                  Route error UI
 │  ├─ not-found.tsx              Missing report UI
+│  ├─ api/auth/[...all]/route.ts Better Auth request handler
 │  ├─ api/scans/route.ts         GET history / POST upload endpoint
 │  ├─ scanner/page.tsx           "/scanner" page
 │  ├─ history/page.tsx           "/history" page
 │  └─ scans/[id]/page.tsx        "/scans/[id]" detailed report
 ├─ components/
+│  ├─ auth-form.tsx              Better Auth sign-up/sign-in form
+│  ├─ auth-controls.tsx          Sign-in/sign-out controls
 │  ├─ sidebar.tsx                Responsive navigation
 │  ├─ page-header.tsx            Shared page heading
 │  ├─ banners.tsx                Demo and info banners
@@ -116,14 +129,17 @@ dockerguard/
 │  ├─ history-browser.tsx        Searchable history table
 │  └─ scanner-workbench.tsx      Image form, command generator and polling
 ├─ lib/
+│  ├─ auth.ts                    Better Auth server instance
+│  ├─ auth-client.ts             Better Auth React client
+│  ├─ session.ts                 Server-side session helpers
 │  ├─ types.ts                   Shared TypeScript types
 │  ├─ demo-data.ts               Clearly labelled sample reports
 │  ├─ db.ts                      Prisma client singleton and config checks
 │  ├─ scans.ts                   Database reads and demo fallback
 │  └─ format.ts                  Date, number and severity formatting
 ├─ prisma/
-│  ├─ schema.prisma              Scan and Vulnerability models
-│  └─ migrations/                Generated SQL migration
+│  ├─ schema.prisma              Auth, Scan and Vulnerability models
+│  └─ migrations/                Generated SQL migrations
 ├─ scanner/
 │  ├─ scan_image.py              Local Trivy scanner and uploader
 │  └─ example-trivy.json         Sample JSON for parser testing only
@@ -145,6 +161,7 @@ Install:
 
 - Node.js 20.9 or newer: <https://nodejs.org/>
 - Python 3.10 or newer: <https://www.python.org/downloads/>
+- PostgreSQL 14 or newer: <https://www.postgresql.org/download/windows/>
 - Trivy: check the available package name first, then install it.
 
 ```powershell
@@ -180,72 +197,95 @@ npm run dev
 
 Open these URLs in your browser:
 
+- <http://localhost:3000/login>
 - <http://localhost:3000/>
 - <http://localhost:3000/scanner>
 - <http://localhost:3000/history>
 
-At this point, if `DATABASE_URL` is still the placeholder, the dashboard shows a warning banner: **Demo data — not a real scan**.
+At this point, if `DATABASE_URL` is still the placeholder, the dashboard shows a warning banner: **Demo data — not a real scan**, and login is optional.
+
+The root `.env` file is shared by Next.js, Prisma, Better Auth and the Python scanner. It is ignored by Git; `.env.example` is the safe template that should remain tracked.
 
 ### 7.3 Environment variables
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | Next.js / Prisma | Neon **pooled** connection string for runtime queries |
-| `DIRECT_URL` | Prisma migrations | Neon **direct** connection string for migrations |
-| `SCAN_UPLOAD_TOKEN` | API and Python script | Secret bearer token for uploads |
+| `DATABASE_URL` | Prisma, Better Auth, dashboard | PostgreSQL connection string |
+| `BETTER_AUTH_SECRET` | Better Auth | Secret used to sign/encrypt session data; at least 32 characters |
+| `BETTER_AUTH_URL` | Better Auth | Public base URL of the app |
+| `SCAN_UPLOAD_TOKEN` | API and Python script | Secret bearer token for CLI uploads |
 | `NEXT_PUBLIC_APP_URL` | Scanner page | Public app URL used in the generated command |
-| `DOCKERGUARD_API_URL` | Python script | Upload endpoint, usually `http://localhost:3000/api/scans` |
+| `DOCKERGUARD_API_URL` | Python script | Base URL or full endpoint; `http://localhost:3000` is automatically resolved to `/api/scans` |
 | `DOCKERGUARD_ALLOWED_PREFIXES` | Python script | Comma-separated list of images you are authorized to scan |
 
 Never commit `.env`. It is already listed in `.gitignore`.
 
-Generate a strong token in PowerShell:
+Generate a strong auth secret and upload token in PowerShell:
 
 ```powershell
+$bytes = [byte[]](1..32 | ForEach-Object { Get-Random -Max 256 })
+[Convert]::ToBase64String($bytes)
+
 $token = [guid]::NewGuid().ToString() + [guid]::NewGuid().ToString()
 $token
 ```
 
-Paste that value into `.env` as `SCAN_UPLOAD_TOKEN`. The same value must be added to Vercel later.
+Paste the base64 value into `BETTER_AUTH_SECRET` and the GUID value into `SCAN_UPLOAD_TOKEN`.
 
 ---
 
-## 8. Neon database setup
+## 8. PostgreSQL database setup
 
-1. Create a free Neon project at <https://neon.com/>.
-2. Create a database (for example `dockerguard`).
-3. In the Neon dashboard, copy the **pooled** connection string and the **direct** connection string.
-4. Open `.env` and replace the placeholders:
+### 8.1 Create the database
 
-```env
-DATABASE_URL="postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DBNAME?sslmode=require"
-DIRECT_URL="postgresql://USER:PASSWORD@HOST.REGION.aws.neon.tech/DBNAME?sslmode=require"
+After installing PostgreSQL, create a database named `dockerguard`. Use the password you chose during installation.
+
+```powershell
+$env:PGPASSWORD="your-postgres-password"
+psql -U postgres -h localhost -p 5432 -c "CREATE DATABASE dockerguard;"
 ```
 
-5. Apply the migration from PowerShell:
+Then set `.env`:
+
+```env
+DATABASE_URL="postgresql://postgres:your-postgres-password@localhost:5432/dockerguard?schema=public"
+```
+
+### 8.2 Apply migrations
+
+The repository already contains both migrations:
+
+1. `init` — `Scan` and `Vulnerability` tables
+2. `add_better_auth` — `user`, `session`, `account` and `verification` tables
+
+Apply them with:
 
 ```powershell
 npx prisma migrate deploy
 npm run db:generate
 ```
 
-6. Optional: inspect the tables with Prisma Studio.
+Optional: inspect the tables with Prisma Studio.
 
 ```powershell
 npm run db:studio
 ```
 
-7. Restart the development server:
+### 8.3 Create the first account
+
+Restart the app, open <http://localhost:3000/login>, choose **Create your account**, and sign up. The dashboard, scanner and history pages now require a valid Better Auth session.
+
+If you ever change `lib/auth.ts` or add Better Auth plugins, regenerate the auth models:
 
 ```powershell
-npm run dev
+npx auth@latest generate --yes
+npx prisma migrate dev --name update_auth
+npm run db:generate
 ```
 
-The dashboard should now report `mode=database` and show "No real scans have been uploaded yet" until the first upload arrives.
+### 8.4 What the schema stores
 
-### What the schema stores
-
-The `Scan` model stores:
+`Scan` stores:
 
 - image name
 - scan timestamp
@@ -254,7 +294,7 @@ The `Scan` model stores:
 - critical, high, medium and low counts
 - source (`scan`; demo rows are never stored)
 
-The `Vulnerability` model stores:
+`Vulnerability` stores:
 
 - vulnerability ID
 - package name
@@ -262,6 +302,25 @@ The `Vulnerability` model stores:
 - fixed version
 - severity
 - title, description and reference URL
+
+Better Auth stores users, sessions, OAuth accounts and verification tokens in its own four tables.
+
+### 8.5 Optional: Neon hosted PostgreSQL setup
+
+DockerGuard has no Neon-specific code. If you choose Neon as your PostgreSQL provider, create a Neon project and paste its pooled PostgreSQL connection string into the same `DATABASE_URL` variable in `.env`:
+
+```env
+DATABASE_URL="postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require"
+```
+
+Then run the normal Prisma commands:
+
+```powershell
+npx prisma migrate deploy
+npm run db:generate
+```
+
+Do not commit the real connection string. Local PostgreSQL and any other PostgreSQL provider use exactly the same steps.
 
 ---
 
@@ -287,13 +346,13 @@ Only scan images you own or are otherwise authorized to assess.
 
 ### 9.2 Real scan against the local app
 
-With `npm run dev` running:
+Sign in to the dashboard first, then run:
 
 ```powershell
 python .\scanner\scan_image.py --image 'nginx:latest' --allow 'nginx:latest' --api-url 'http://localhost:3000/api/scans'
 ```
 
-Successful output includes the severity counts and a saved scan ID. Open the printed report URL in the browser.
+Successful output includes the severity counts and a saved scan ID. Open the printed report URL in your signed-in browser.
 
 ### 9.3 Save the raw Trivy JSON
 
@@ -335,7 +394,7 @@ The **Start scan** button on `/scanner` does not run Trivy. It:
 1. validates the image name in the browser;
 2. generates a safe PowerShell command;
 3. waits for the local script to upload a report;
-4. polls `/api/scans` every 15 seconds;
+4. polls `/api/scans` with your Better Auth session cookie every 15 seconds;
 5. shows the uploaded counts and links to the report.
 
 This keeps the deployed site honest: no browser or server component pretends to perform a scan it cannot perform.
@@ -346,16 +405,25 @@ This keeps the deployed site honest: no browser or server component pretends to 
 
 ### `GET /api/scans`
 
+Requires either:
+
+- a valid Better Auth session cookie, or
+- a valid `Authorization: Bearer <SCAN_UPLOAD_TOKEN>` header.
+
+When no database is configured, this endpoint returns demo data without authentication.
+
 Returns the current mode (`database` or `demo`), counts and the latest 50 reports. Used by the scanner page for polling.
 
 ### `POST /api/scans`
 
-Headers:
+Requires:
 
 ```text
 Authorization: Bearer <SCAN_UPLOAD_TOKEN>
 Content-Type: application/json
 ```
+
+A browser session is intentionally not accepted here; the CLI uses the shared upload token.
 
 Body:
 
@@ -385,12 +453,57 @@ Responses:
 
 - `201`: saved; returns `id`, `imageName`, `totalVulnerabilities` and `reportUrl`.
 - `400`: invalid JSON or validation failure.
-- `401`: missing or incorrect bearer token.
+- `401`: missing/invalid session for GET, or missing/invalid bearer token for POST.
 - `413`: request body too large.
 - `503`: server token or database not configured.
 - `500`: database write failed.
 
 The server ignores any client-supplied severity counts and recomputes them from the validated findings.
+
+### 10.1 Security and API testing with PowerShell
+
+Load `.env` values into the current PowerShell session without printing them:
+
+```powershell
+Get-Content .env | ForEach-Object {
+  if ($_ -match '^\s*([A-Za-z0-9_]+)=(.*)$') {
+    [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim('"'))
+  }
+}
+```
+
+Expected result codes (do not claim these passed unless you actually ran them):
+
+```powershell
+# Missing authentication on read -> expect 401
+curl.exe -i "$env:NEXT_PUBLIC_APP_URL/api/scans"
+
+# Incorrect authentication on read -> expect 401
+curl.exe -i -H "Authorization: Bearer wrong-token" "$env:NEXT_PUBLIC_APP_URL/api/scans"
+
+# Valid authentication on read -> expect 200
+curl.exe -i -H "Authorization: Bearer $env:SCAN_UPLOAD_TOKEN" "$env:NEXT_PUBLIC_APP_URL/api/scans"
+
+# Missing authentication on upload -> expect 401
+curl.exe -i -X POST "$env:NEXT_PUBLIC_APP_URL/api/scans" -H "Content-Type: application/json" -d '{}'
+
+# Invalid input with a valid token -> expect 400
+curl.exe -i -X POST "$env:NEXT_PUBLIC_APP_URL/api/scans" `
+  -H "Authorization: Bearer $env:SCAN_UPLOAD_TOKEN" `
+  -H "Content-Type: application/json" `
+  -d '{"imageName":"bad image","scannedAt":"2026-11-29T10:00:00Z","durationSeconds":1,"toolVersion":"test","vulnerabilities":[]}'
+```
+
+The invalid-input request above is an API test only. It is not scan evidence and must never be labelled as a real scan.
+
+Verify database persistence after a real authorized scan:
+
+```powershell
+npx prisma studio
+psql "$env:DATABASE_URL" -c "SELECT \"imageName\", \"totalVulnerabilities\" FROM \"Scan\" ORDER BY \"scannedAt\" DESC LIMIT 5;"
+```
+
+Open the uploaded report URL in a signed-in browser and compare the page with the database row. If a check fails, record the error and the fix in your project log before repeating it.
 
 ---
 
@@ -404,7 +517,8 @@ Demo mode rules:
 - Every demo row has a **DEMO** badge.
 - Demo detail pages show a warning banner.
 - Demo reports use IDs beginning with `demo-`.
-- Demo data is never written to Neon.
+- Demo data is never written to PostgreSQL.
+- Login is optional in demo mode because no user database is available.
 - If the database works but has no uploads, the dashboard is empty with an informational message instead of showing fake results.
 
 ---
@@ -416,15 +530,17 @@ Demo mode rules:
 3. Set these environment variables in Vercel for Production (and Preview if desired):
 
 ```text
-DATABASE_URL=<Neon pooled connection string>
-DIRECT_URL=<Neon direct connection string>
+DATABASE_URL=<your PostgreSQL connection string with SSL>
+BETTER_AUTH_SECRET=<same long random base64 secret used locally>
+BETTER_AUTH_URL=https://<your-project>.vercel.app
 SCAN_UPLOAD_TOKEN=<same long random token used by the local scanner>
 NEXT_PUBLIC_APP_URL=https://<your-project>.vercel.app
 ```
 
-4. Apply migrations once before/during deployment:
+4. Apply migrations from your local machine before the first real deployment:
 
 ```powershell
+$env:DATABASE_URL="<your production PostgreSQL connection string>"
 npx prisma migrate deploy
 ```
 
@@ -444,15 +560,16 @@ vercel link
 vercel --prod
 ```
 
-7. Update your local `.env` so the script uploads to the deployed API:
+7. Create your first account at `https://<your-project>.vercel.app/login`.
+8. Update your local `.env` so the script uploads to the deployed API:
 
 ```env
 DOCKERGUARD_API_URL="https://<your-project>.vercel.app/api/scans"
 ```
 
-8. Run a real local scan. The deployed dashboard should show the new report.
+9. Run a real local scan. The deployed dashboard should show the new report.
 
-> Use the Neon pooled URL for `DATABASE_URL` and the direct URL for `DIRECT_URL`/migrations. This avoids exhausting pooled connections during schema changes.
+> Any PostgreSQL provider works: self-hosted PostgreSQL, RDS, Supabase, Railway, or another hosted database. Use an SSL-enabled connection string in production.
 
 ---
 
@@ -476,7 +593,7 @@ npm run build
 npm run dev
 ```
 
-Then open the three main pages. Next, configure Neon and run `npx prisma migrate deploy`. Finally, run the parser dry-run, then a real scan upload.
+Then open the login and dashboard pages. Next, configure PostgreSQL, apply migrations and create an account. Finally, run the parser dry-run, then a real scan upload.
 
 ### Verification performed in this workspace
 
@@ -488,10 +605,13 @@ On 2026-11-29 the following were actually run and passed:
 - `npm run build`
 - Demo `GET /api/scans` returned five clearly labelled sample reports
 - Unauthenticated `POST /api/scans` returned `401`
+- Unauthenticated `GET /api/scans` returned `401` when PostgreSQL was configured
+- Sign-up through `/api/auth/sign-up/email` created a Better Auth user and session cookie
+- Dashboard with the session cookie rendered; dashboard without it redirected to `/login`
 - Python parser dry-run on `scanner/example-trivy.json` succeeded
 - An upload to a temporary **local PostgreSQL** database succeeded and its report page loaded
 
-Not verified here: the Neon project and Vercel deployment, because no credentials or deployed project were provided.
+Not verified here: any Vercel deployment, because no deployed project or hosted database was provided.
 
 ---
 
@@ -505,18 +625,18 @@ Not verified here: the Neon project and Vercel deployment, because no credential
 - Open dashboard, scanner and history pages.
 - Confirm the demo warning banner is visible.
 
-### Day 2 — Database
+### Day 2 — PostgreSQL and Better Auth
 
-- Create the Neon project.
-- Fill in `DATABASE_URL` and `DIRECT_URL`.
+- Install PostgreSQL and create the `dockerguard` database.
+- Fill in `DATABASE_URL`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`.
 - Run `npx prisma migrate deploy`.
-- Open Prisma Studio and inspect the two tables.
-- Confirm the dashboard no longer uses demo fallback.
+- Create your first account on `/login`.
+- Confirm protected pages redirect when signed out.
 
 ### Day 3 — Local scanner
 
 - Install Trivy.
-- Generate a bearer token.
+- Generate the upload token.
 - Run the parser dry-run.
 - Scan an authorized image and upload to the local app.
 - Open the generated report page.
@@ -529,28 +649,77 @@ Not verified here: the Neon project and Vercel deployment, because no credential
 - Capture screenshots from the checklist below.
 - Write down any issues and fixes in your project log.
 
+### 14.1 Track E: container hardening and before/after comparison
+
+These commands are instructions for **real manual execution**. Replace the placeholder image names with images you are authorized to assess. Do not hand-edit Trivy JSON or claim a vulnerability reduction unless two real scans were executed.
+
+Initial authorized scan:
+
+```powershell
+python .\scanner\scan_image.py --image 'myregistry/myapp:v1' --allow 'myregistry/myapp:v1' --save-json '.\scanner\trivy-output-before.json'
+```
+
+Updated/hardened image scan:
+
+```powershell
+python .\scanner\scan_image.py --image 'myregistry/myapp:v2-hardened' --allow 'myregistry/myapp:v2-hardened' --save-json '.\scanner\trivy-output-after.json'
+```
+
+The `scanner/trivy-output*.json` and `scanner/*-results.json` patterns are ignored by Git. Keep the generated files locally and capture screenshots as evidence if required.
+
+Non-root execution demonstration (use a shell-capable image):
+
+```powershell
+docker run --rm --user 10001:10001 alpine sh -c 'id -u && id -g'
+```
+
+CPU and memory limit demonstration:
+
+```powershell
+docker run --rm --cpus="0.5" --memory="256m" --memory-swap="256m" alpine sh -c 'cat /sys/fs/cgroup/cpu.max 2>/dev/null || cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us; cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes'
+```
+
+Inspect the limits directly:
+
+```powershell
+docker run -d --name dg-limits --cpus="0.5" --memory="256m" alpine sleep 300
+docker inspect dg-limits --format '{{.HostConfig.CpuQuota}} {{.HostConfig.Memory}}'
+docker rm -f dg-limits
+```
+
+STRIDE analysis support:
+
+| STRIDE area | Risk in DockerGuard | Existing support |
+| --- | --- | --- |
+| Spoofing | Unauthorized scan uploads | Bearer token with `timingSafeEqual`; Better Auth sessions protect reads |
+| Tampering | Modified scan payloads | Zod validation; server recomputes severity counts from findings |
+| Repudiation | No reliable upload ownership | Upload token is shared; per-user API tokens are a documented future improvement |
+| Information disclosure | Exposed secrets or database access | `.env` is ignored; no secret literals in source; PostgreSQL reads require a session or token |
+| Denial of service | Untrusted Docker images or oversized uploads | Authorization prefixes, Trivy timeout, 2 MB body limit, 1,000-finding limit |
+| Elevation of privilege | Untrusted image runs with host privileges | Local Trivy only reads images; non-root and resource-limit demos above document safe container execution |
+
 ---
 
-## 15. Screenshot checklist for project evidence
+## 15. Assignment Evidence Checklist
 
-Capture these images for your submission or portfolio:
+Capture only what you actually executed. Do not create fake screenshots, edit Trivy JSON, or relabel DEMO results as REAL.
 
-- [ ] Dashboard with all six summary cards.
-- [ ] Dashboard vulnerability distribution pie chart.
-- [ ] Dashboard recent scan history table.
-- [ ] Demo warning banner and `DEMO` badges before the database is connected.
-- [ ] `/scanner` page with image name entered and generated PowerShell command.
-- [ ] `/scanner` page showing "Waiting for local upload...".
-- [ ] PowerShell output showing `trivy` running from the Python script.
-- [ ] PowerShell output showing "Upload complete" and the scan ID.
-- [ ] Uploaded report marked `REAL` on `/scans/[id]`.
-- [ ] Detailed vulnerability table with ID, package, installed version, fixed version and severity.
-- [ ] `/history` page with search filter and multiple reports.
-- [ ] Neon dashboard showing the `Scan` and `Vulnerability` tables.
-- [ ] Prisma Studio showing a saved scan and its findings.
-- [ ] Vercel project environment variables page (hide secret values).
-- [ ] Vercel deployment success page.
-- [ ] Deployed dashboard showing a real uploaded scan.
+- [ ] **Dashboard** — signed-in dashboard with all six summary cards.
+- [ ] **Dashboard chart** — vulnerability distribution chart from real uploaded data.
+- [ ] **Real Trivy scan** — PowerShell output from `scan_image.py` while Trivy runs.
+- [ ] **Vulnerability counts** — the severity summary printed by the scanner and the matching dashboard cards.
+- [ ] **Scanner upload** — PowerShell output containing "Upload complete" and the saved scan ID.
+- [ ] **Database persistence** — Prisma Studio or `psql` showing the same saved scan and findings.
+- [ ] **Scan history** — `/history` showing the uploaded report marked `REAL`.
+- [ ] **Detailed report** — `/scans/[id]` with ID, package, installed version, fixed version and severity columns.
+- [ ] **Non-root container** — output of `id -u` and `id -g` from the `--user 10001:10001` command.
+- [ ] **CPU/memory limits** — `docker inspect` or cgroup output from the limit command.
+- [ ] **Before scan** — Trivy output from the initial authorized image scan.
+- [ ] **After scan** — Trivy output from the updated/hardened image scan.
+- [ ] **Authentication rejection** — `401` response from a missing or incorrect bearer token.
+- [ ] **Invalid input rejection** — `400` response from the invalid-input test.
+- [ ] **Successful authenticated request** — `200` response from a valid token or signed-in session.
+- [ ] **Vercel deployment** — deployment success page and deployed dashboard, only if you actually deployed.
 
 ---
 
@@ -558,8 +727,11 @@ Capture these images for your submission or portfolio:
 
 | Problem | Likely cause | Fix |
 | --- | --- | --- |
-| Dashboard always shows demo data | `DATABASE_URL` missing, placeholder, or DB unreachable | Check `.env`, Neon status, SSL mode and that `npm run dev` was restarted |
-| `GET /api/scans` returns `503` | Token too short/placeholder or DB not configured | Set `SCAN_UPLOAD_TOKEN` to a long random value; set `DATABASE_URL` |
+| Dashboard always shows demo data | `DATABASE_URL` missing, placeholder, or DB unreachable | Check `.env`, PostgreSQL service, credentials, SSL mode and restart `npm run dev` |
+| Redirected to `/login` unexpectedly | No valid Better Auth session | Sign in again; clear old cookies; confirm `BETTER_AUTH_SECRET` has not changed |
+| `BETTER_AUTH_SECRET` error | Secret shorter than 32 characters or missing | Generate a new base64 secret with the PowerShell command above |
+| Login form is disabled | Database or auth variables are not configured | Set `DATABASE_URL`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` in `.env` |
+| `GET /api/scans` returns `401` | No session cookie and no valid bearer token | Sign in in the browser, or include the bearer token |
 | Upload returns `401` | Token mismatch | Use the exact same token in `.env` and Vercel; do not add quotes inside the header value |
 | Upload returns `413` | More than 2 MB of JSON | Scan a smaller image or reduce the finding count |
 | Upload returns `400` | A field failed Zod validation | Check the server error message; update Trivy/script versions |
@@ -569,8 +741,9 @@ Capture these images for your submission or portfolio:
 | `Refusing to scan ...` | Image not authorized | Add the image/prefix to `DOCKERGUARD_ALLOWED_PREFIXES` or use the generated `--allow` flag |
 | Report page says "Report not found" | Wrong ID or DB fallback | Open the link printed by the script; check database connection |
 | Chart is blank | No findings in the selected reports | Upload a scan with findings or inspect the demo data |
-| Prisma migration fails | Using pooled URL for migrations | Use the direct Neon URL in `DIRECT_URL` |
-| NixOS Prisma engine error | Prisma has no prebuilt engine for that platform | Use a supported OS/container, or set Prisma custom engine environment variables |
+| Prisma migration fails | Database URL points to the wrong server/database | Check `DATABASE_URL`, run `npx prisma migrate status` |
+| Missing auth tables | `add_better_auth` migration not applied | Run `npx prisma migrate deploy` |
+| Better Auth schema warning | Auth config changed after schema generation | Run `npx auth@latest generate --yes`, then create a migration |
 
 ### Debugging commands
 
@@ -587,9 +760,9 @@ python .\scanner\scan_image.py --help
 
 ## 17. Limitations
 
-- The dashboard has no user accounts; the read API is intentionally public. Add authentication before exposing sensitive internal scan data to the internet.
+- Email/password sign-up is currently open to anyone who can reach the deployed app. Add an invite allowlist or disable public registration before exposing sensitive internal data.
+- Uploads use a shared bearer token, not a per-user identity.
 - Vercel cannot run Trivy; scanning requires a local machine with Docker/registry access.
-- The upload token is a shared secret, not a per-user identity.
 - Trivy findings depend on the current vulnerability database; re-scan images regularly.
 - The scanner handles container OS/package vulnerabilities by default. It does not perform runtime behavioural analysis.
 - Demo findings are illustrative examples and must not be used for compliance evidence.
@@ -599,8 +772,9 @@ python .\scanner\scan_image.py --help
 
 ## 18. Future improvements
 
-- Add NextAuth/Auth.js login and per-team scan isolation.
+- Add an invite-only sign-up flow or admin approval for new accounts.
 - Add per-user API tokens with rotation and scope.
+- Add OAuth providers through Better Auth.
 - Add severity filters and image trend charts over time.
 - Add webhook notifications for new critical findings.
 - Add a GitHub Action that scans images in CI and uploads reports.

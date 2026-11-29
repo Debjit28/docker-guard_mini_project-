@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 from pathlib import Path
 from typing import Any
 
@@ -273,12 +274,20 @@ def print_summary(findings: list[dict[str, Any]]) -> None:
     print(f"  TOTAL    {len(findings)}")
 
 
-def upload_payload(api_url: str, token: str, payload: dict[str, Any]) -> dict[str, Any]:
-    if not api_url.startswith(("https://", "http://")):
+def normalize_api_url(api_url: str) -> str:
+    value = api_url.strip().rstrip("/")
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ScannerError("API URL must start with http:// or https://")
-    if not api_url.rstrip("/").endswith("/api/scans"):
+    if parsed.path in {"", "/"}:
+        return f"{value}/api/scans"
+    if not value.endswith("/api/scans"):
         print("WARNING: the API URL does not end with /api/scans.", file=sys.stderr)
+    return value
 
+
+def upload_payload(api_url: str, token: str, payload: dict[str, Any]) -> dict[str, Any]:
+    api_url = normalize_api_url(api_url)
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         api_url,
@@ -390,8 +399,9 @@ def main() -> int:
                 "No upload token found. Set SCAN_UPLOAD_TOKEN in .env or pass --token."
             )
 
-        api_url = args.api_url or os.environ.get(
-            "DOCKERGUARD_API_URL", "http://localhost:3000/api/scans"
+        api_url = normalize_api_url(
+            args.api_url
+            or os.environ.get("DOCKERGUARD_API_URL", "http://localhost:3000/api/scans")
         )
         print(f"Uploading parsed report to {api_url} ...")
         response = upload_payload(api_url, token, payload)

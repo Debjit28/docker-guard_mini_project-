@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     template: "%s | DockerGuard",
   },
   description:
-    "A beginner-friendly Docker image vulnerability dashboard powered by Trivy, Next.js, Prisma and Neon PostgreSQL.",
+    "A beginner-friendly Docker image vulnerability dashboard powered by Trivy, Next.js, Prisma and PostgreSQL.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

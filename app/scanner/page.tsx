@@ -58,7 +58,7 @@ export default async function ScannerPage() {
           <h2 className="mt-3 text-sm font-semibold text-white">3. Upload securely</h2>
           <p className="mt-2 text-xs leading-relaxed text-slate-400">
             Parsed results are POSTed with a secret bearer token, validated by Zod, and stored in
-            Neon PostgreSQL with Prisma.
+            PostgreSQL with Prisma.
           </p>
         </div>
       </section>
@@ -83,7 +83,7 @@ export default async function ScannerPage() {
         <h2 className="text-sm font-semibold text-white">One-time setup (PowerShell)</h2>
         <pre className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-ink-950 p-4 text-xs leading-relaxed text-slate-300">{`Copy-Item .env.example .env
 notepad .env
-# Fill DATABASE_URL, DIRECT_URL and SCAN_UPLOAD_TOKEN, then save.
+# Fill DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL and SCAN_UPLOAD_TOKEN, then save.
 
 winget search trivy
 winget install --id AquaSecurity.Trivy -e
