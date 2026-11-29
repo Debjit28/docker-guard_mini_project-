@@ -62,6 +62,20 @@ function scannerError(stdout: string, stderr: string, code: unknown): string {
   return `Local scan failed${code ? ` with code ${code}` : ""}${detail ? `: ${detail}` : "."}`;
 }
 
+function buildError(stdout: string, stderr: string, code: unknown, timedOut: boolean): string {
+  if (timedOut) return `Docker build timed out after ${BUILD_TIMEOUT_MS / 1000} seconds.`;
+
+  const match =
+    stderr.match(/E:\s*(?:Failed to fetch|Unable to fetch)[^\r\n]+/) ??
+    stderr.match(/ERROR:[^\r\n]+/) ??
+    stdout.match(/ERROR:[^\r\n]+/);
+  const detail = match ? redact(match[0].replace(/\s*\[IP:[^\]]+\]/g, "")) : "";
+
+  return `Docker build failed (exit ${code ?? "unknown"}).${
+    detail ? ` ${detail}` : " Ensure the Dockerfile builds using only the uploaded file as its context."
+  }`;
+}
+
 interface ExecFailure extends Error {
   stdout?: string;
   stderr?: string;
@@ -179,15 +193,14 @@ export async function POST(request: NextRequest) {
             });
           } catch (error) {
             const failure = error as ExecFailure;
-            console.error(
-              `DockerGuard docker build failed: code=${failure.code ?? "unknown"} timedOut=${Boolean(failure.killed)}`,
+            const diagnostic = buildError(
+              failure.stdout ?? "",
+              failure.stderr ?? "",
+              failure.code,
+              Boolean(failure.killed),
             );
-            send({
-              stage: "error",
-              error: failure.killed
-                ? `Docker build timed out after ${BUILD_TIMEOUT_MS / 1000} seconds.`
-                : `Docker build failed (exit ${failure.code ?? "unknown"}). Ensure the Dockerfile builds using only the uploaded file as its context.`,
-            });
+            console.error(`DockerGuard docker build failed: ${diagnostic}`);
+            send({ stage: "error", error: diagnostic });
             close();
             return;
           }
