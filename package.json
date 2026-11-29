@@ -5,17 +5,20 @@
   "description": "Docker image vulnerability scanner and security dashboard",
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "node scripts/prisma.mjs generate && next build",
     "start": "next start",
     "lint": "eslint . --ext .js,.mjs,.ts,.tsx",
     "typecheck": "tsc --noEmit",
-    "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
-    "db:studio": "prisma studio"
+    "db:generate": "node scripts/prisma.mjs generate",
+    "db:validate": "node scripts/prisma.mjs validate",
+    "db:migrate": "node scripts/prisma.mjs migrate dev",
+    "db:deploy": "node scripts/prisma.mjs migrate deploy",
+    "db:status": "node scripts/prisma.mjs migrate status",
+    "db:studio": "node scripts/prisma.mjs studio"
   },
   "dependencies": {
     "@better-auth/prisma-adapter": "^1.7.29",
+    "@prisma/adapter-pg": "^6.19.3",
     "@prisma/client": "6.19.3",
     "better-auth": "^1.7.29",
     "lucide-react": "0.468.0",
@@ -27,6 +30,7 @@
   },
   "devDependencies": {
     "@types/node": "22.10.2",
+    "@types/pg": "^8.15.5",
     "@types/react": "19.0.2",
     "@types/react-dom": "19.0.2",
     "autoprefixer": "10.4.20",

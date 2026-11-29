@@ -1,6 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { auth } from "@/lib/auth";
-import { authConfigured, databaseConfigured, getPrisma, uploadTokenConfigured } from "@/lib/db";
+import {
+  authConfigured,
+  databaseConfigured,
+  getPrisma,
+  scannerApiToken,
+  uploadTokenConfigured,
+} from "@/lib/db";
 import { getOverview } from "@/lib/scans";
 import type { Severity } from "@/lib/types";
 import { NextResponse, type NextRequest } from "next/server";
@@ -80,7 +86,7 @@ function hasValidBearerToken(request: NextRequest): boolean {
 
   if (scheme !== "Bearer" || !token || extra || !uploadTokenConfigured()) return false;
 
-  const expected = process.env.SCAN_UPLOAD_TOKEN as string;
+  const expected = scannerApiToken();
   const receivedBuffer = Buffer.from(token, "utf8");
   const expectedBuffer = Buffer.from(expected, "utf8");
 
@@ -141,15 +147,27 @@ export async function POST(request: NextRequest) {
     return error("The request body is too large.", 413);
   }
 
-  let rawBody: string;
+  let rawBody = "";
   try {
-    rawBody = await request.text();
+    if (request.body) {
+      const reader = request.body.getReader();
+      const decoder = new TextDecoder();
+      let bytesRead = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytesRead += value.byteLength;
+        if (bytesRead > MAX_BODY_BYTES) {
+          void reader.cancel();
+          return error("The request body is too large.", 413);
+        }
+        rawBody += decoder.decode(value, { stream: true });
+      }
+      rawBody += decoder.decode();
+    }
   } catch {
     return error("Could not read the request body.", 400);
-  }
-
-  if (rawBody.length > MAX_BODY_BYTES) {
-    return error("The request body is too large.", 413);
   }
 
   let json: unknown;
@@ -175,12 +193,8 @@ export async function POST(request: NextRequest) {
 
   const seen = new Set<string>();
   const vulnerabilities = parsed.data.vulnerabilities.filter((item) => {
-    const key = [
-      item.vulnerabilityId,
-      item.packageName,
-      item.installedVersion,
-      item.fixedVersion ?? "",
-    ].join("|");
+    // Match the database's unique constraint so duplicate fixes cannot cause a 500.
+    const key = [item.vulnerabilityId, item.packageName, item.installedVersion].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

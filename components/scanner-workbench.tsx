@@ -252,7 +252,7 @@ export function ScannerWorkbench({ apiUrl }: { apiUrl: string }) {
             </p>
             <p>
               <span className="font-semibold text-slate-200">2.</span> Put{" "}
-              <code className="rounded bg-slate-800 px-1 text-cyan-200">SCAN_UPLOAD_TOKEN</code> and{" "}
+              <code className="rounded bg-slate-800 px-1 text-cyan-200">SCANNER_API_TOKEN</code> and{" "}
               <code className="rounded bg-slate-800 px-1 text-cyan-200">DATABASE_URL</code> in{" "}
               <code className="rounded bg-slate-800 px-1 text-cyan-200">.env</code>.
             </p>

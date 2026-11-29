@@ -83,7 +83,7 @@ export default async function ScannerPage() {
         <h2 className="text-sm font-semibold text-white">One-time setup (PowerShell)</h2>
         <pre className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-ink-950 p-4 text-xs leading-relaxed text-slate-300">{`Copy-Item .env.example .env
 notepad .env
-# Fill DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL and SCAN_UPLOAD_TOKEN, then save.
+# Fill BETTER_AUTH_SECRET, BETTER_AUTH_URL, SCANNER_API_TOKEN and DOCKERGUARD_API_URL, then save.
 
 winget search trivy
 winget install --id AquaSecurity.Trivy -e

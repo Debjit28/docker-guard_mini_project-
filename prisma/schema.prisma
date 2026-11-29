@@ -1,11 +1,16 @@
-
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
+  // No Rust query-engine binary is used: the app supplies a driver adapter in lib/db.ts.
+  // This keeps `prisma generate` portable on NixOS and on Vercel's Linux runtime.
+  engineType = "client"
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Neon requires a direct (unpooled) connection for Prisma Migrate. The pooled
+  // DATABASE_URL is used by the running application.
+  directUrl = env("DIRECT_URL")
 }
 
 model Scan {

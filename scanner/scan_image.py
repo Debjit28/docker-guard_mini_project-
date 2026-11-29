@@ -279,6 +279,8 @@ def normalize_api_url(api_url: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ScannerError("API URL must start with http:// or https://")
+    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise ScannerError("A deployed API URL must use https:// so the bearer token is protected in transit.")
     if parsed.path in {"", "/"}:
         return f"{value}/api/scans"
     if not value.endswith("/api/scans"):
@@ -336,7 +338,9 @@ def parse_args() -> argparse.Namespace:
         help="Authorized image or prefix; repeat for multiple. Defaults to DOCKERGUARD_ALLOWED_PREFIXES.",
     )
     parser.add_argument("--api-url", help="DockerGuard upload endpoint.")
-    parser.add_argument("--token", help="Upload token. Prefer the SCAN_UPLOAD_TOKEN environment variable.")
+    parser.add_argument(
+        "--token", help="Upload token. Prefer the SCANNER_API_TOKEN environment variable."
+    )
     parser.add_argument("--timeout", type=int, default=300, help="Trivy timeout in seconds (default: 300).")
     parser.add_argument("--trivy-binary", help="Full path to the Trivy binary if it is not on PATH.")
     parser.add_argument("--save-json", type=Path, help="Copy the raw Trivy JSON to this file.")
@@ -391,12 +395,15 @@ def main() -> int:
             print("Dry run: parsed successfully. Nothing was uploaded.")
             return 0
 
-        token = args.token or os.environ.get("DOCKERGUARD_UPLOAD_TOKEN") or os.environ.get(
-            "SCAN_UPLOAD_TOKEN", ""
+        token = (
+            args.token
+            or os.environ.get("SCANNER_API_TOKEN")
+            or os.environ.get("DOCKERGUARD_UPLOAD_TOKEN")
+            or os.environ.get("SCAN_UPLOAD_TOKEN", "")
         )
         if not token:
             raise ScannerError(
-                "No upload token found. Set SCAN_UPLOAD_TOKEN in .env or pass --token."
+                "No upload token found. Set SCANNER_API_TOKEN in .env or pass --token."
             )
 
         api_url = normalize_api_url(
