@@ -4,13 +4,19 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { severityColors } from "@/lib/format";
 import type { SeverityCounts } from "@/lib/types";
 
-export function SeverityChart({ counts }: { counts: SeverityCounts }) {
+export function SeverityChart({
+  counts,
+  includeZero = false,
+}: {
+  counts: SeverityCounts;
+  includeZero?: boolean;
+}) {
   const data = [
     { name: "Critical", value: counts.critical, color: severityColors.CRITICAL },
     { name: "High", value: counts.high, color: severityColors.HIGH },
     { name: "Medium", value: counts.medium, color: severityColors.MEDIUM },
     { name: "Low", value: counts.low, color: severityColors.LOW },
-  ].filter((item) => item.value > 0);
+  ].filter((item) => includeZero || item.value > 0);
 
   if (data.length === 0) {
     return <p className="py-10 text-center text-sm text-slate-500">No findings to chart.</p>;
@@ -18,7 +24,7 @@ export function SeverityChart({ counts }: { counts: SeverityCounts }) {
 
   return (
     <div className="grid gap-4 sm:grid-cols-[220px_1fr] sm:items-center">
-      <div className="h-[200px] w-full">
+      <div className="h-[150px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
@@ -27,8 +33,8 @@ export function SeverityChart({ counts }: { counts: SeverityCounts }) {
               nameKey="name"
               cx="50%"
               cy="50%"
-              innerRadius={58}
-              outerRadius={88}
+              innerRadius={44}
+              outerRadius={66}
               paddingAngle={2}
               stroke="none"
             >

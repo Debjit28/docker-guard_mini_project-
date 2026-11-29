@@ -42,6 +42,7 @@ export function HistoryBrowser({ scans }: { scans: Scan[] }) {
       </div>
       <ScanTable
         scans={filtered}
+        clickableRows
         emptyMessage={
           scans.length === 0
             ? "No real scans have been uploaded yet."

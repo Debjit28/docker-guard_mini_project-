@@ -1,21 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DemoBanner, InfoBanner } from "@/components/banners";
-import { PageHeader } from "@/components/page-header";
+import { SeverityChart } from "@/components/severity-chart";
 import { StatCard } from "@/components/stat-card";
+import { VulnerabilityBrowser } from "@/components/vulnerability-browser";
 import { buildRecommendations } from "@/lib/dockerfile-analysis";
 import { formatDateTime, formatDuration, formatNumber, severityColors } from "@/lib/format";
-import { getScanReport } from "@/lib/scans";
+import { getScanReport, summarize } from "@/lib/scans";
 import { requireSession } from "@/lib/session";
-import type { ConfigSeverity, DockerfileFinding, Severity } from "@/lib/types";
+import type { ConfigSeverity, DockerfileFinding } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 interface DetailPageProps {
   params: Promise<{ id: string }>;
 }
-
-const severityOrder: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 
 const configSeverityColors: Record<ConfigSeverity, string> = {
   HIGH: severityColors.HIGH,
@@ -31,68 +30,54 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
 
   if (!scan) {
     if (notice) {
-      return (
-        <>
-          <PageHeader
-            eyebrow="Scan Report"
-            title="Report unavailable"
-            description="This report could not be loaded."
-          />
-          <InfoBanner message={notice} />
-        </>
-      );
+      return <PageUnavailable notice={notice} />;
     }
     notFound();
   }
 
   const isDemo = scan.source === "demo";
-  const sorted = [...scan.vulnerabilities].sort(
-    (a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity),
-  );
   const configFindings: DockerfileFinding[] = scan.configFindings ?? [];
   const recommendations = buildRecommendations(configFindings, scan.vulnerabilities);
+  const counts = summarize([scan]);
 
   return (
     <>
       <div className="mb-6 border-b border-slate-800 pb-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="text-xs text-slate-500">Scan report · {scan.id}</p>
-            <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
-              {scan.projectName ?? scan.imageName}
-            </h1>
+            <p className="text-xs text-slate-500">Scan Report</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
+                {scan.projectName ?? scan.imageName}
+              </h1>
+              {isDemo && (
+                <span className="rounded-sm border border-amber-500/40 bg-amber-500/5 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                  DEMO
+                </span>
+              )}
+            </div>
             {scan.projectName && (
               <p className="mt-1 truncate font-mono text-xs text-slate-500">{scan.imageName}</p>
             )}
           </div>
-          <Link href="/history" className="text-xs font-medium text-slate-400 hover:text-white">
-            Back to history
-          </Link>
+
+          <nav className="flex items-center gap-4 text-xs" aria-label="Report navigation">
+            <Link href="/history" className="text-slate-400 hover:text-white">
+              ← Scan History
+            </Link>
+            <Link href="/scanner" className="text-slate-400 hover:text-white">
+              New scan
+            </Link>
+          </nav>
         </div>
 
-        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
-          <div>
-            <dt className="text-slate-500">Scanned</dt>
-            <dd className="mt-0.5 text-slate-300">{formatDateTime(scan.scannedAt)}</dd>
-          </div>
-          <div>
-            <dt className="text-slate-500">Scanner</dt>
-            <dd className="mt-0.5 text-slate-300">{scan.toolVersion ?? "Unknown"}</dd>
-          </div>
-          <div>
-            <dt className="text-slate-500">Duration</dt>
-            <dd className="mt-0.5 text-slate-300">{formatDuration(scan.durationSeconds)}</dd>
-          </div>
-          <div>
-            <dt className="text-slate-500">Status</dt>
-            <dd className="mt-0.5 flex items-center gap-2 text-slate-300">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${isDemo ? "bg-amber-500" : "bg-emerald-500"}`}
-                aria-hidden="true"
-              />
-              Completed · {isDemo ? "Sample" : "Real"}
-            </dd>
-          </div>
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-3">
+          <Meta label="Scanned" value={formatDateTime(scan.scannedAt)} />
+          <Meta label="Status" value="Completed" />
+          <Meta label="Trivy version" value={scan.toolVersion ?? "Unknown"} />
+          <Meta label="Source" value={isDemo ? "Demo scan" : "Real scan"} />
+          <Meta label="Duration" value={formatDuration(scan.durationSeconds)} />
+          <Meta label="Report ID" value={scan.id} mono />
         </dl>
       </div>
 
@@ -102,12 +87,10 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
       <section>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-100">Summary</h2>
-          <p className="text-xs text-slate-500">
-            {formatNumber(scan.totalVulnerabilities)} image vulnerabilities · {configFindings.length}{" "}
-            configuration findings
-          </p>
+          <p className="text-xs text-slate-500">Persisted findings for this scan</p>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-4 border-y border-slate-800 py-4">
+          <StatCard label="Total vulnerabilities" value={formatNumber(scan.totalVulnerabilities)} />
           <StatCard label="Critical" value={formatNumber(scan.criticalCount)} tone="CRITICAL" />
           <StatCard label="High" value={formatNumber(scan.highCount)} tone="HIGH" />
           <StatCard label="Medium" value={formatNumber(scan.mediumCount)} tone="MEDIUM" />
@@ -115,15 +98,23 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
         </div>
       </section>
 
-      <section className="mt-8">
+      <section className="panel mt-6 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-100">Configuration findings</h2>
-          <p className="text-xs text-slate-500">Static Dockerfile analysis · not CVEs</p>
+          <h2 className="text-sm font-semibold text-slate-100">Vulnerability distribution</h2>
+          <p className="text-xs text-slate-500">This scan only</p>
         </div>
+        <div className="mt-3">
+          <SeverityChart counts={counts} includeZero />
+        </div>
+      </section>
 
-        {configFindings.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">No configuration findings recorded.</p>
-        ) : (
+      {configFindings.length > 0 && (
+        <section className="mt-8">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-100">Dockerfile configuration findings</h2>
+            <p className="text-xs text-slate-500">Static Dockerfile analysis · not CVEs</p>
+          </div>
+
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
@@ -163,78 +154,16 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
               </tbody>
             </table>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      <section className="mt-8">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-100">Vulnerabilities</h2>
-          <p className="text-xs text-slate-500">
-            {scan.vulnerabilities.length} unique findings · highest severity first
-          </p>
-        </div>
-
-        {sorted.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">No image vulnerabilities were found in this scan.</p>
-        ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left text-sm">
-              <thead>
-                <tr className="border-y border-slate-800 text-xs font-medium text-slate-500">
-                  <th scope="col" className="py-2.5 pr-4 font-medium">CVE</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">Package</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">Installed</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">Fixed</th>
-                  <th scope="col" className="pl-4 py-2.5 font-medium">Severity</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {sorted.map((vulnerability) => (
-                  <tr key={vulnerability.id} className="align-top">
-                    <td className="py-3 pr-4">
-                      <p className="font-medium text-slate-100">{vulnerability.vulnerabilityId}</p>
-                      <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
-                        {vulnerability.title ?? "No title provided by the scanner"}
-                      </p>
-                      {vulnerability.primaryUrl && (
-                        <a
-                          href={vulnerability.primaryUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1 inline-block text-xs text-accent hover:text-accent-hover"
-                        >
-                          Reference
-                        </a>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-slate-300">{vulnerability.packageName}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-400">
-                      {vulnerability.installedVersion}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-400">
-                      {vulnerability.fixedVersion ?? <span className="text-slate-600">No fix</span>}
-                    </td>
-                    <td className="pl-4 py-3">
-                      <span className="inline-flex items-center gap-2 whitespace-nowrap text-xs text-slate-300">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: severityColors[vulnerability.severity] }}
-                          aria-hidden="true"
-                        />
-                        {vulnerability.severity.toLowerCase()}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <VulnerabilityBrowser vulnerabilities={scan.vulnerabilities} />
 
       <section className="mt-8">
         <h2 className="text-sm font-semibold text-slate-100">Recommendations</h2>
-        <p className="mt-1 text-xs text-slate-500">Derived only from the findings above.</p>
+        <p className="mt-1 text-xs text-slate-500">
+          Derived only from this scan&apos;s persisted findings.
+        </p>
         <ol className="mt-3 divide-y divide-slate-800 border-y border-slate-800">
           {recommendations.map((item, index) => (
             <li key={item} className="flex gap-4 py-3 text-sm leading-relaxed text-slate-300">
@@ -246,6 +175,27 @@ export default async function ScanDetailPage({ params }: DetailPageProps) {
           ))}
         </ol>
       </section>
+    </>
+  );
+}
+
+function Meta({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className={`mt-0.5 text-slate-300 ${mono ? "font-mono" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+function PageUnavailable({ notice }: { notice: string }) {
+  return (
+    <>
+      <div className="mb-6 border-b border-slate-800 pb-5">
+        <p className="text-xs text-slate-500">Scan Report</p>
+        <h1 className="mt-1 text-xl font-semibold text-slate-100">Report unavailable</h1>
+      </div>
+      <InfoBanner message={notice} />
     </>
   );
 }

@@ -51,10 +51,10 @@ export default async function DashboardPage() {
         <ScanTable scans={overview.scans.slice(0, 5)} />
       </section>
 
-      <section className="panel mt-6 p-4 sm:p-5">
+      <section className="panel mt-6 p-4">
         <h2 className="text-sm font-semibold text-slate-100">Vulnerability distribution</h2>
         <p className="mt-0.5 text-xs text-slate-500">By severity across reports in view</p>
-        <div className="mt-4">
+        <div className="mt-3">
           <SeverityChart counts={overview.counts} />
         </div>
       </section>

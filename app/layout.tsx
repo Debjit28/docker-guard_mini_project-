@@ -28,10 +28,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               {children}
             </main>
-
-            <footer className="border-t border-slate-800 px-6 py-4 text-center text-xs text-slate-600">
-              DockerGuard · Real and sample reports are labelled separately
-            </footer>
           </div>
         </div>
       </body>

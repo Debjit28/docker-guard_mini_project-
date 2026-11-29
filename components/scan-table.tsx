@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { SeverityBadge } from "@/components/severity-badge";
 import { formatDateTime } from "@/lib/format";
 import type { Scan } from "@/lib/types";
@@ -6,9 +9,12 @@ import type { Scan } from "@/lib/types";
 interface ScanTableProps {
   scans: Scan[];
   emptyMessage?: string;
+  clickableRows?: boolean;
 }
 
-export function ScanTable({ scans, emptyMessage }: ScanTableProps) {
+export function ScanTable({ scans, emptyMessage, clickableRows = false }: ScanTableProps) {
+  const router = useRouter();
+
   if (scans.length === 0) {
     return (
       <p className="px-4 py-12 text-center text-sm text-slate-500">
@@ -32,7 +38,11 @@ export function ScanTable({ scans, emptyMessage }: ScanTableProps) {
         </thead>
         <tbody className="divide-y divide-slate-800/70">
           {scans.map((scan) => (
-            <tr key={scan.id} className="hover:bg-slate-800/25">
+            <tr
+              key={scan.id}
+              onClick={clickableRows ? () => router.push(`/scans/${scan.id}`) : undefined}
+              className={`${clickableRows ? "cursor-pointer " : ""}hover:bg-slate-800/25`}
+            >
               <td className="px-4 py-3">
                 <p className="font-medium text-slate-100">{scan.imageName}</p>
                 {scan.projectName && (
@@ -67,7 +77,11 @@ export function ScanTable({ scans, emptyMessage }: ScanTableProps) {
                 </span>
               </td>
               <td className="px-4 py-3 text-right">
-                <Link href={`/scans/${scan.id}`} className="text-sm font-medium text-accent hover:text-accent-hover">
+                <Link
+                  href={`/scans/${scan.id}`}
+                  onClick={(event) => event.stopPropagation()}
+                  className="text-sm font-medium text-accent hover:text-accent-hover"
+                >
                   Open
                 </Link>
               </td>

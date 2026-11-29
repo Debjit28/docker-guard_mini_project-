@@ -22,7 +22,7 @@ export function Sidebar() {
     <>
       <aside className="hidden w-56 shrink-0 border-r border-slate-800 bg-ink-900 lg:flex lg:flex-col">
         <div className="flex h-14 items-center border-b border-slate-800 px-5">
-          <Link href="/" className="text-base font-semibold tracking-tight text-slate-100">
+          <Link href="/" className="text-sm font-medium text-slate-300">
             DockerGuard
           </Link>
         </div>
@@ -55,7 +55,7 @@ export function Sidebar() {
 
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-ink-950/95 backdrop-blur lg:hidden">
         <div className="flex items-center justify-between px-4 py-3">
-          <Link href="/" className="text-sm font-semibold text-slate-100">
+          <Link href="/" className="text-sm font-medium text-slate-300">
             DockerGuard
           </Link>
           <nav className="flex items-center gap-1" aria-label="Main navigation">

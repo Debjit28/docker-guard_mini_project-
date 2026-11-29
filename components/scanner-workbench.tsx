@@ -240,7 +240,10 @@ export function ScannerWorkbench({ mode }: { mode: Mode }) {
             vulnerabilities.
           </p>
         </div>
-        <span className="hidden text-xs text-slate-500 sm:block">Local mode</span>
+        <span className="hidden items-center gap-1.5 rounded-sm border border-slate-700 bg-slate-800/40 px-2 py-0.5 text-[11px] font-medium text-slate-400 sm:inline-flex">
+          <span className="h-1.5 w-1.5 rounded-full bg-slate-500" aria-hidden="true" />
+          Local mode
+        </span>
       </div>
 
       <div className="grid gap-6 p-4 sm:p-5 lg:grid-cols-2">
