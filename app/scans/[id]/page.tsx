@@ -1,5 +1,7 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { DemoBanner, InfoBanner } from "@/components/banners";
 import { SeverityChart } from "@/components/severity-chart";
 import { StatCard } from "@/components/stat-card";
@@ -23,10 +25,24 @@ const configSeverityColors: Record<ConfigSeverity, string> = {
   INFO: "#64748b",
 };
 
-export default async function ScanDetailPage({ params }: DetailPageProps) {
-  await requireSession();
+// Checked in metadata generation too (before the response starts streaming),
+// so an unauthorized report returns a real 404 status, not just a client-side
+// not-found page. React cache keeps this to one database read per request.
+const loadReport = cache(async (id: string) => {
+  const session = await requireSession();
+  return getScanReport(id, session?.user.id ?? null);
+});
+
+export async function generateMetadata({ params }: DetailPageProps): Promise<Metadata> {
   const { id } = await params;
-  const { scan, notice } = await getScanReport(id);
+  const { scan, notice } = await loadReport(id);
+  if (!scan && !notice) notFound();
+  return {};
+}
+
+export default async function ScanDetailPage({ params }: DetailPageProps) {
+  const { id } = await params;
+  const { scan, notice } = await loadReport(id);
 
   if (!scan) {
     if (notice) {

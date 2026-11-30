@@ -262,9 +262,13 @@ export async function POST(request: NextRequest) {
 
           send({ stage: "generating", message: "Generating security report..." });
           try {
+            // The scan ID comes only from this request's own scanner child,
+            // and the owner comes only from the verified Better Auth session.
+            // Nothing from the browser can choose or change the owner.
             await getPrisma().scan.update({
               where: { id: scanId },
               data: {
+                userId: session.user.id,
                 projectName,
                 configFindings: configFindings as unknown as Prisma.InputJsonValue,
               },
@@ -282,8 +286,8 @@ export async function POST(request: NextRequest) {
             return;
           }
 
-          const scan = await getPrisma().scan.findUnique({
-            where: { id: scanId },
+          const scan = await getPrisma().scan.findFirst({
+            where: { id: scanId, userId: session.user.id },
             include: { vulnerabilities: { take: 5, orderBy: { severity: "asc" } } },
           });
           if (!scan) {

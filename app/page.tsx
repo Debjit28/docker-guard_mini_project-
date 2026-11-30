@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { DemoBanner, InfoBanner } from "@/components/banners";
 import { PageHeader } from "@/components/page-header";
@@ -10,9 +11,15 @@ import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
+export async function generateMetadata(): Promise<Metadata> {
+  // Runs before streaming, so signed-out visitors get a real redirect status.
   await requireSession();
-  const overview = await getOverview();
+  return {};
+}
+
+export default async function DashboardPage() {
+  const session = await requireSession();
+  const overview = await getOverview(session?.user.id ?? null);
 
   return (
     <>

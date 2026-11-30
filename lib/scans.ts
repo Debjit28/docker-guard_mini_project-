@@ -13,6 +13,7 @@ const DEMO_NOTICE_MISSING =
   "DATABASE_URL is not configured. Showing clearly labelled sample data only.";
 const DEMO_NOTICE_ERROR =
   "The database could not be reached. Showing clearly labelled sample data only.";
+const SIGN_IN_NOTICE = "Sign in to view your scan history.";
 
 type PrismaScan = Prisma.ScanGetPayload<{ include: { vulnerabilities: true } }>;
 
@@ -95,11 +96,24 @@ function demoOverview(notice: string): Overview {
   };
 }
 
-export async function getOverview(): Promise<Overview> {
+export async function getOverview(userId: string | null): Promise<Overview> {
   if (!databaseConfigured()) return demoOverview(DEMO_NOTICE_MISSING);
+
+  // Never fall back to an unscoped query: legacy unowned scans and other
+  // users' reports must stay out of every user-visible overview.
+  if (!userId) {
+    return {
+      scans: [],
+      mode: "database",
+      notice: SIGN_IN_NOTICE,
+      imagesScanned: 0,
+      counts: summarize([]),
+    };
+  }
 
   try {
     const records = await getPrisma().scan.findMany({
+      where: { userId },
       orderBy: { scannedAt: "desc" },
       take: 50,
       include: { vulnerabilities: true },
@@ -132,6 +146,7 @@ export async function getOverview(): Promise<Overview> {
 
 export async function getScanReport(
   id: string,
+  userId: string | null,
 ): Promise<{ scan: Scan | null; notice: string | null }> {
   if (id.startsWith("demo-")) {
     const scan = demoScans.find((item) => item.id === id) ?? null;
@@ -145,9 +160,13 @@ export async function getScanReport(
     return { scan: null, notice: DEMO_NOTICE_MISSING };
   }
 
+  // Ownership is checked inside the database query, not after loading a
+  // report. A missing/invalid session and another user's ID both return null.
+  if (!userId) return { scan: null, notice: null };
+
   try {
-    const record = await getPrisma().scan.findUnique({
-      where: { id },
+    const record = await getPrisma().scan.findFirst({
+      where: { id, userId },
       include: { vulnerabilities: true },
     });
     return { scan: record ? toScan(record) : null, notice: null };

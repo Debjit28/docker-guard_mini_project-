@@ -14,7 +14,7 @@ DockerGuard gives a small security team one place to:
 - Separate static **configuration findings** from real **image vulnerabilities**.
 - See how many images and vulnerabilities have been scanned.
 - Review critical, high, medium and low findings and a distribution chart.
-- Open a detailed report with deterministic recommendations for any saved scan.
+- Open a scan-specific report with search, severity filtering, expanded vulnerability details and deterministic recommendations.
 - Sign up/sign in with Better Auth when PostgreSQL is configured.
 - Explore the UI immediately using **clearly labelled demo data**, even before a real scan exists.
 
@@ -128,6 +128,7 @@ dockerguard/
 │  ├─ severity-badge.tsx         Coloured severity badge
 │  ├─ scan-table.tsx             Reusable scan table
 │  ├─ history-browser.tsx        Searchable history table
+│  ├─ vulnerability-browser.tsx  Scan-only vulnerability search/filter/details
 │  └─ scanner-workbench.tsx      Local scan form / deployed-mode notice
 ├─ lib/
 │  ├─ auth.ts                    Better Auth server instance
@@ -357,14 +358,17 @@ This is the normal user experience. No terminal, copied command, manual Python i
 3. Tick the confirmation that you own or are authorized to assess the Dockerfile/project.
 4. Click **Analyze & Scan**.
 5. Watch real stages: validated → configuration analyzed → building image → scanning with Trivy → generating report.
-6. Open the generated report from the success card, `/history` or the dashboard.
+6. Open the generated report from the success card, by clicking a row in `/history`, or from the dashboard.
 
-The UI shows elapsed time but no fake percentage progress. The report contains:
+The UI shows elapsed time but no fake percentage progress. Every report is isolated to a single scan ID and contains:
 
-- **SECURITY OVERVIEW** with image, timestamp, Trivy version and actual severity counts;
-- **CONFIGURATION FINDINGS** from deterministic static Dockerfile rules, clearly not labelled CVEs;
-- **IMAGE VULNERABILITIES** parsed from actual Trivy JSON;
-- **RECOMMENDATIONS** derived only from the findings above.
+- **Scan Report** identity: project/image, scanned timestamp, status, Trivy version, source (`Real scan` or `DEMO`) and report ID;
+- **Summary** with that scan's total plus critical, high, medium and low counts;
+- **Vulnerability distribution** for that scan only, with zero-valued severities still shown in the legend;
+- **Dockerfile configuration findings** only when the scan has them, clearly labelled as static findings and not CVEs;
+- **Image vulnerabilities** parsed from actual Trivy JSON, with client-side search, severity filters and progressive display in batches of 50;
+- expandable vulnerability details from persisted data: CVE ID, severity, package, installed/fixed versions, title, description and advisory URL;
+- **Recommendations** derived only from that scan's persisted findings and configuration findings.
 
 Static findings cover missing `USER`, explicit `USER root`, `latest`/unpinned base images, sensitive `ENV`/`ARG` key names without their values, `ADD` versus `COPY`, `chmod 777`, package installation without cache cleanup, remote scripts piped into a shell, and informational `HEALTHCHECK` guidance.
 
@@ -508,7 +512,7 @@ Successful validation returns `200 application/x-ndjson`, one JSON event per lin
 {"stage":"complete","message":"Security report generated.","result":{...}}
 ```
 
-Errors after streaming starts are sent as `{"stage":"error","error":"..."}`. Pre-stream JSON errors are:
+Errors after streaming starts are sent as `{"stage":"error","error":"..."}`. The HTTP status remains `200` because the response is a stream; a `200` does not mean the pipeline succeeded. The browser displays the controlled `error` event, while raw Docker/Trivy output stays server-side. Build failures include one redacted diagnostic line (for example an `E: Failed to fetch ... 404 Not Found` package error), never unrestricted build logs or `[IP: ...]` addresses. Pre-stream JSON errors are:
 
 - `400`: missing/invalid file, invalid filename, invalid Dockerfile content.
 - `401`: no Better Auth session.
@@ -769,6 +773,18 @@ Production guard verification with `npm run start` on the production build:
 - `POST /api/local-scan` with `Host: example.com` → `404`
 - Signed-in `/api/scans` and saved report remained readable in `200` responses
 
+Build-failure diagnosis and full retry, also on 2026-11-29:
+
+- A local V1 fixture (`test/v1.dockerfile`, ignored by Git) was reproduced with the same isolated temporary build context used by `/api/local-scan`: generated image name, `cwd: tempDir`, argv array, `shell: false`, 10-minute timeout and captured stdout/stderr.
+- Result: `code=1`, `timedOut=false`, empty stdout and raw stderr held only server-side. Docker loaded the `debian:11` metadata and context correctly; the failure was inside the image build.
+- Exact failing instruction was `RUN apt-get update && apt-get install -y curl openssl && chmod 777 /tmp`. The `debian:11` `bullseye-security` package index listed versions that now return `404`, so `apt-get install` failed with exit code `100`; `chmod` was never reached. The V1 Dockerfile was not changed.
+- The build pipeline change was limited to `app/api/local-scan/route.ts`: build stdout/stderr already captured by `execFile` are now formatted into one controlled, redacted diagnostic line for the NDJSON error event and server log. No raw build output is sent to the browser.
+- Headless Chrome upload of V1: stream returned HTTP `200`, the UI showed one controlled `Docker build failed (exit 1). E: Failed to fetch ... 404 Not Found` message, no raw build chunks and no IP address; scanning/report stages did not run.
+- Headless Chrome upload of the existing hardened fixture `test/v2.dockerfile`: validated → analyzed → built → scanned → generating all completed, and the success card linked to `/scans/cmx24ak7u0000ivhl3pw2uov2`.
+- The persisted V2 report contained `source: scan`, `projectName: v2.dockerfile`, Trivy `Version: 0.76.2`, `443` vulnerabilities (`1` critical, `105` high, `155` medium, `164` low) and `configFindings: []`; the report page returned `200` with the `Real scan` label and scan-only vulnerability table.
+- A temporary official Trivy binary was supplied only through `TRIVY_BINARY` for this verification, then removed. No `.env`, auth, database, schema, dashboard, history or report UI change was made for the retry.
+- Final checks after the pipeline change: `npm run typecheck`, `npm run lint`, `npm run build` (compiled in `3.0 s`) and `git diff --check` all passed.
+
 Earlier local image scans in this workspace produced 467 findings each for `nginx:latest` with Trivy `Version: 0.72.0`; those reports remain in history with `source: scan`.
 
 **Not verified:** any actual Vercel deployment or cloud-hosted database connection. Do not claim those until you deploy and test them yourself.
@@ -874,7 +890,8 @@ Capture only what you actually executed. Do not create fake screenshots, edit Tr
 - [ ] **Scanner upload** — saved scan ID in the history page or report URL.
 - [ ] **Database persistence** — Prisma Studio or `psql` showing the same saved scan and findings.
 - [ ] **Scan history** — `/history` showing the uploaded report marked `REAL`.
-- [ ] **Detailed report** — `/scans/[id]` with ID, package, installed version, fixed version and severity columns.
+- [ ] **Detailed report** — `/scans/[id]` with scan ID, package, installed version, fixed version and severity columns.
+- [ ] **Scan-only browsing** — report search, severity filter, persisted vulnerability details and progressive display for that scan only.
 - [ ] **Non-root container** — output of `id -u` and `id -g` from the `--user 10001:10001` command.
 - [ ] **CPU/memory limits** — `docker inspect` or cgroup output from the limit command.
 - [ ] **Before scan** — Trivy output from the initial authorized image scan.
@@ -905,7 +922,9 @@ Capture only what you actually executed. Do not create fake screenshots, edit Tr
 | `Refusing to scan ...` | Image not authorized | Add the image/prefix to `DOCKERGUARD_ALLOWED_PREFIXES` or use the generated `--allow` flag |
 | **Analyze & Scan** is disabled | No file selected, authorization not ticked, or scan running | Choose a valid Dockerfile, tick the confirmation and wait for the current scan |
 | Dockerfile upload rejected | Wrong filename, >256 KB, >500 lines, or no `FROM` | Use `Dockerfile`/`*.dockerfile`, reduce the file and add a `FROM` instruction |
-| `Docker build failed` | Docker daemon stopped or the Dockerfile needs files outside the uploaded context | Start Docker and make the Dockerfile self-contained; only the uploaded file is in the build context |
+| `Docker build failed` | Docker daemon stopped, the Dockerfile needs files outside the uploaded context, or its base image packages are no longer available | Start Docker; make the Dockerfile self-contained; read the one-line controlled diagnostic; fix or replace the Dockerfile |
+| `E: Failed to fetch ... 404 Not Found` during build | The package index references removed `.deb` files, commonly an EOL Debian 11 `bullseye-security` base | Update the Dockerfile to a supported base image; this is not an isolated-context or Trivy bug |
+| `POST /api/local-scan` returns `200` after a failure | Expected for an NDJSON stream | Look for the `{"stage":"error","error":"..."}` line; HTTP `200` only means the stream started |
 | Scanner page shows deployed mode | Production build, Vercel or non-loopback host | Use `npm run dev` and open `localhost`, `127.0.0.1` or `::1` |
 | Report page says "Report not found" | Wrong ID or DB fallback | Open the link printed by the script; check database connection |
 | Chart is blank | No findings in the selected reports | Upload a scan with findings or inspect the demo data |
@@ -937,6 +956,7 @@ python .\scanner\scan_image.py --help
 - A local Dockerfile build intentionally executes its `RUN` instructions after explicit authorization. Only build files you trust/own; no per-build CPU or memory cap is applied to `docker build`.
 - Vercel cannot run Docker or Trivy; one-click scanning requires a local machine with a running Docker daemon and Trivy on `PATH` (or `TRIVY_BINARY` set).
 - Static Dockerfile analysis uses simple deterministic rules; it is not a complete linter and does not rewrite files.
+- A base image with retired package repositories (for example Debian 11 `bullseye-security`) can fail during `docker build`; the app reports the failing diagnostic but does not silently rewrite the Dockerfile.
 - No security score is calculated: an arbitrary formula would not improve the evidence.
 - Trivy findings depend on the current vulnerability database; re-scan images regularly.
 - The scanner handles container OS/package vulnerabilities by default. It does not perform runtime behavioural analysis.
@@ -950,7 +970,7 @@ python .\scanner\scan_image.py --help
 - Add an invite-only sign-up flow or admin approval for new accounts.
 - Add per-user API tokens with rotation and scope.
 - Add OAuth providers through Better Auth.
-- Add severity filters and image trend charts over time.
+- Add cross-scan trend charts and historical severity filters over time.
 - Add webhook notifications for new critical findings.
 - Add a GitHub Action that scans images in CI and uploads reports.
 - Add SBOM generation and license scanning.

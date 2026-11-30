@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { DemoBanner, InfoBanner } from "@/components/banners";
 import { HistoryBrowser } from "@/components/history-browser";
 import { PageHeader } from "@/components/page-header";
@@ -6,13 +7,15 @@ import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Scan History",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // Runs before streaming, so signed-out visitors get a real redirect status.
+  await requireSession();
+  return { title: "Scan History" };
+}
 
 export default async function HistoryPage() {
-  await requireSession();
-  const overview = await getOverview();
+  const session = await requireSession();
+  const overview = await getOverview(session?.user.id ?? null);
 
   return (
     <>

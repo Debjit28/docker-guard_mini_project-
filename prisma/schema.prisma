@@ -29,8 +29,15 @@ model Scan {
   lowCount             Int
   source               String          @default("scan")
   createdAt            DateTime        @default(now())
+
+  // NULL is intentional: pre-existing unowned scans stay as legacy records and
+  // are excluded from every user-scoped query. Ownership is never guessed.
+  userId               String?
+  user                 User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   vulnerabilities      Vulnerability[]
 
+  @@index([userId, scannedAt])
   @@index([scannedAt])
   @@index([imageName])
 }
@@ -62,6 +69,7 @@ model User {
   updatedAt     DateTime  @updatedAt
   sessions      Session[]
   accounts      Account[]
+  scans         Scan[]
 
   @@map("user")
 }

@@ -19,8 +19,8 @@ function isLocalMode(): boolean {
 }
 
 export default async function ScannerPage() {
-  await requireSession();
-  const overview = await getOverview();
+  const session = await requireSession();
+  const overview = await getOverview(session?.user.id ?? null);
   const localMode = isLocalMode();
 
   return (

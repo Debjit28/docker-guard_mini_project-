@@ -68,15 +68,15 @@ function error(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-async function hasSessionAccess(request: NextRequest): Promise<boolean> {
-  if (!databaseConfigured() || !authConfigured()) return false;
+async function sessionUserId(request: NextRequest): Promise<string | null> {
+  if (!databaseConfigured() || !authConfigured()) return null;
 
   try {
     const session = await auth.api.getSession({ headers: request.headers });
-    return Boolean(session);
+    return session?.user.id ?? null;
   } catch (error) {
     console.error("DockerGuard API auth check failed:", error instanceof Error ? error.message : error);
-    return false;
+    return null;
   }
 }
 
@@ -110,15 +110,15 @@ function countSeverities(
 }
 
 export async function GET(request: NextRequest) {
-  if (
-    databaseConfigured() &&
-    !hasValidBearerToken(request) &&
-    !(await hasSessionAccess(request))
-  ) {
-    return error("Sign in or use a valid bearer token to read scan history.", 401);
+  // This endpoint is user-visible scan history, so it requires a verified
+  // Better Auth session. A scanner bearer token authenticates uploads only;
+  // it does not identify a user and therefore cannot unlock any history.
+  const userId = await sessionUserId(request);
+  if (databaseConfigured() && !userId) {
+    return error("Sign in to read your scan history.", 401);
   }
 
-  const overview = await getOverview();
+  const overview = await getOverview(userId);
   return NextResponse.json(
     {
       mode: overview.mode,
@@ -216,6 +216,12 @@ export async function POST(request: NextRequest) {
         highCount: counts.high,
         mediumCount: counts.medium,
         lowCount: counts.low,
+        // Token uploads have no authenticated browser session. They stay
+        // unowned legacy/service records and are hidden from user queries.
+        // The local website workflow assigns the verified session user after
+        // its own upload completes (see app/api/local-scan/route.ts).
+        // The strict schema above rejects any client-supplied userId.
+        userId: null,
         vulnerabilities: {
           create: vulnerabilities.map((item) => ({
             vulnerabilityId: item.vulnerabilityId,
