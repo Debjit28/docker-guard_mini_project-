@@ -12,7 +12,10 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 COPY . .
-RUN npm run db:generate && chown -R node:node /app
+# Only runtime-writable directories need to be owned by the unprivileged user.
+RUN npm run db:generate \
+ && mkdir -p /app/.next /app/node_modules/.cache \
+ && chown -R node:node /app/.next /app/node_modules/.cache
 
 USER node
 EXPOSE 3000

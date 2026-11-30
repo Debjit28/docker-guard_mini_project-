@@ -42,8 +42,16 @@ function localScanEnabled(): boolean {
 }
 
 function localRequest(request: NextRequest): boolean {
-  const hostname = request.nextUrl.hostname.toLowerCase();
-  return ["localhost", "127.0.0.1", "::1"].includes(hostname);
+  const loopback = new Set(["localhost", "127.0.0.1", "::1"]);
+  const candidates = [request.nextUrl.hostname.toLowerCase()];
+  // In dev containers Next derives nextUrl from its bind host, so also check
+  // the actual Host header. Both must be loopback for the route to run.
+  const host = request.headers.get("host") ?? "";
+  const hostName = host.startsWith("[")
+    ? host.slice(1, host.indexOf("]"))
+    : host.split(":")[0];
+  if (hostName) candidates.push(hostName.toLowerCase());
+  return candidates.every((value) => loopback.has(value));
 }
 
 function composeScannerUrl(): string {

@@ -229,7 +229,7 @@ Why `next dev` inside the container: the existing local-scan guard requires `NOD
 
 | Service | CPUs | Memory | Reason |
 | --- | --- | --- | --- |
-| `web` | 1.0 | 1G | Next.js dev compilation and Prisma need headroom for first-page builds. |
+| `web` | 2.0 | 2G | Next.js dev compilation and Prisma need headroom for first-page builds. |
 | `postgres` | 1.0 | 512M | Enough for this project's scan/history volume and indexes. |
 | `local-scanner` | 2.0 | 2G | Trivy DB parsing and JSON output can be memory-heavy; image builds run in the host daemon, not this container. |
 

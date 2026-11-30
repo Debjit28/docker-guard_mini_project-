@@ -16,10 +16,11 @@ esac
 if [ -z "${SCANNER_API_TOKEN:-}" ] && [ -z "${SCAN_UPLOAD_TOKEN:-}" ]; then
   fail "set SCANNER_API_TOKEN (or the legacy SCAN_UPLOAD_TOKEN) in .env"
 fi
-case "${SCANNER_API_TOKEN:-${SCAN_UPLOAD_TOKEN:-}}" in
+UPLOAD_TOKEN="${SCANNER_API_TOKEN:-${SCAN_UPLOAD_TOKEN:-}}"
+case "$UPLOAD_TOKEN" in
   replace-with-*) fail "replace the placeholder SCANNER_API_TOKEN in .env" ;;
 esac
-[ "${#SCANNER_API_TOKEN:-${SCAN_UPLOAD_TOKEN:-}}" -ge 16 ] || fail "the scanner upload token must be at least 16 characters"
+[ "${#UPLOAD_TOKEN}" -ge 16 ] || fail "the scanner upload token must be at least 16 characters"
 
 case "${DOCKERGUARD_SCANNER_TOKEN:-}" in
   "" | replace-with-*) fail "set SCANNER_SERVICE_TOKEN in .env (shared web/scanner token)" ;;
@@ -32,4 +33,6 @@ echo "Applying Prisma migrations..."
 node scripts/prisma.mjs migrate deploy
 
 echo "Starting DockerGuard web on http://localhost:3000"
-exec npm run dev -- --hostname 0.0.0.0
+# No explicit --hostname: Next derives request.nextUrl.hostname from the
+# browser's Host header, which the local-scan guard checks for loopback hosts.
+exec npm run dev
