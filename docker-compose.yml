@@ -1,0 +1,134 @@
+# Local-only DockerGuard stack. Render/Vercel do NOT use this file.
+# All secrets come from .env; nothing here is a real production credential.
+name: dockerguard-local
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dockerguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-dockerguard}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - dockerguard
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+          pids: 256
+
+  scanner:
+    build:
+      context: .
+      dockerfile: scanner/Dockerfile
+      args:
+        TRIVY_VERSION: ${TRIVY_VERSION:-0.76.2}
+    image: dockerguard-local-scanner:${TRIVY_VERSION:-0.76.2}
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env}
+    environment:
+      # Internal service-to-service secret; never exposed to the browser.
+      DOCKERGUARD_SCANNER_TOKEN: ${SCANNER_SERVICE_TOKEN:?set SCANNER_SERVICE_TOKEN in .env}
+      DOCKERGUARD_API_URL: http://web:3000/api/scans
+      # Explicit, narrow exception for the internal Compose hostname only.
+      DOCKERGUARD_INSECURE_API_HOSTS: web
+      TRIVY_CACHE_DIR: /var/lib/dockerguard/trivy
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      # Highly privileged: ONLY this service receives the host Docker socket.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - trivy_cache:/var/lib/dockerguard/trivy
+    networks:
+      - dockerguard
+    # No ports: the scanner is unreachable from the host or LAN.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+          pids: 1024
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dockerguard-local-web:latest
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env}
+    environment:
+      NODE_ENV: development
+      # Compose overrides any host/Neon URLs from .env with the internal DB.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-dockerguard}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-dockerguard}?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER:-dockerguard}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-dockerguard}?schema=public
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      DOCKERGUARD_SCANNER_URL: http://scanner:8080
+      DOCKERGUARD_SCANNER_TOKEN: ${SCANNER_SERVICE_TOKEN:?set SCANNER_SERVICE_TOKEN in .env}
+    ports:
+      # Browser-only exposure: host loopback, never 0.0.0.0.
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      scanner:
+        condition: service_healthy
+    networks:
+      - dockerguard
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/login', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+          pids: 512
+
+networks:
+  dockerguard:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  trivy_cache:

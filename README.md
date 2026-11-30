@@ -160,11 +160,93 @@ dockerguard/
 
 ---
 
+## 6.1 Local one-command deployment (Docker Compose, recommended)
+
+This is the intended way to use the **complete** DockerGuard workflow locally. The host only needs Docker Engine/Desktop and Docker Compose; Node.js, npm, Python, Trivy, PostgreSQL and the Prisma CLI are installed inside the images.
+
+### Quick start
+
+1. Clone the repository and enter the project folder.
+2. Copy the template: `cp .env.example .env` (PowerShell: `Copy-Item .env.example .env`).
+3. Replace **all four** placeholder secrets in `.env`:
+   - `BETTER_AUTH_SECRET` — `openssl rand -base64 32`
+   - `SCANNER_API_TOKEN` — `openssl rand -hex 32`
+   - `SCANNER_SERVICE_TOKEN` — `openssl rand -hex 32` (different from the previous value)
+   - `POSTGRES_PASSWORD` — `openssl rand -hex 24` (avoid `@`, `/` and `:` characters)
+4. Start the stack:
+
+   ```bash
+   docker compose up --build
+   ```
+
+5. Open <http://localhost:3000>, create an account. The host port is bound to `127.0.0.1` only.
+6. Open **Scanner**, select a `Dockerfile` or `*.dockerfile`, tick the authorization checkbox, and click **Analyze & Scan**. The existing stage flow, report page, dashboard and history work unchanged.
+
+Stop with `docker compose down`. Data is **preserved** in named volumes. `docker compose down -v` deletes the PostgreSQL data and Trivy cache and is intentionally destructive.
+
+### Architecture chosen
+
+```text
+Browser (host loopback only)
+   |
+   v
+web        Next.js dev server + Prisma; NO Docker socket, NO Trivy
+   |  authenticated Dockerfile + internal service token
+   +----> postgres   internal network, named volume, healthcheck
+   |
+   +----> local-scanner   Python + pinned Trivy + Docker CLI
+                            |  sole /var/run/docker.sock mount
+                            +-- builds the uploaded Dockerfile (10 min limit)
+                            +-- runs existing scanner/scan_image.py
+                            +-- uploads via bearer-protected POST /api/scans
+```
+
+All three services share an internal bridge network. PostgreSQL and `local-scanner` publish **no host ports**. The application reaches PostgreSQL at `postgres:5432`, and the scanner uploads to `http://web:3000/api/scans`.
+
+Why `next dev` inside the container: the existing local-scan guard requires `NODE_ENV=development`, and a production Next build inlines `NODE_ENV="production"`, which permanently returns 404 from `/api/local-scan`. The Compose web service is therefore a **local-only development server** and must never be exposed beyond the host loopback. Render/Vercel keep their existing production build and deployed-mode guards.
+
+### Docker socket security implications
+
+`local-scanner` mounts `/var/run/docker.sock`. **Docker socket access is equivalent to root access on the host**: any process that can talk to the daemon can start privileged containers, mount host paths and read all images. This is unavoidable if we want the existing `docker build` step to build images with the host daemon without Docker-in-Docker. Mitigations in this stack:
+
+- Only `local-scanner` receives the socket. `web` and `postgres` do not, and none of their APIs accept a socket path, image name to build, or arbitrary command from the browser.
+- The scanner service is not published to the host or LAN and requires a separate server-side `SCANNER_SERVICE_TOKEN`; the token is never sent to the browser or baked into an image.
+- The web service still requires a Better Auth session and the explicit authorization checkbox before forwarding anything. Both services re-validate the filename/content, size, line count and `FROM` requirement.
+- The Dockerfile is the **only** build context, written to a fresh temporary directory with mode `0600`; all subprocess calls use argv arrays with `shell=False`, generated image names, 10-minute timeouts and best-effort temp/image cleanup.
+- `SCANNER_API_TOKEN` is used only server-to-server for the existing `/api/scans` upload. The scanner's plain-HTTP allowance is restricted to the internal Compose hostname `web`; hosted deployments must keep HTTPS.
+- Production/Render has no Compose stack, no scanner service, no Docker socket and no `DOCKERGUARD_*` scanner variables. `DOCKERGUARD_SCANNER_URL` is what enables the delegation path; without it the original host-development path remains, and production builds still return 404 from the local-scan route.
+- **Only build Dockerfiles you own or are authorized to assess.** `RUN` instructions execute during the build with the host daemon's privileges. For additional isolation, run the host Docker daemon in rootless mode; this does not remove the need for authorization.
+- A read-only socket bind is not a security boundary (the Docker API is still fully usable). Read/write access is used only for the two technically necessary operations: building an image and removing that generated image. Capabilities are dropped and `no-new-privileges` is enabled, but the socket remains highly privileged by design.
+
+### Persistence and Trivy cache
+
+- `postgres_data` is a named volume mounted at `/var/lib/postgresql/data`; accounts, sessions and real scans survive restarts and `docker compose down`.
+- On startup, `web` waits for the PostgreSQL healthcheck and runs `prisma migrate deploy` (pending migrations only — never `migrate reset` or `db push`). A fresh Compose volume applies all four migrations in the correct order.
+- `trivy_cache` is a named volume mounted at `TRIVY_CACHE_DIR=/var/lib/dockerguard/trivy`. The first authorized scan downloads the pinned Trivy vulnerability database into that volume; later restarts reuse it and do not start from scratch.
+- Trivy is pinned to `TRIVY_VERSION` (default `0.76.2`), downloaded from the official release and verified against its published SHA-256 checksum during the image build. The Docker CLI is also pinned (`27.5.1-cli`).
+
+### Resource limits
+
+| Service | CPUs | Memory | Reason |
+| --- | --- | --- | --- |
+| `web` | 1.0 | 1G | Next.js dev compilation and Prisma need headroom for first-page builds. |
+| `postgres` | 1.0 | 512M | Enough for this project's scan/history volume and indexes. |
+| `local-scanner` | 2.0 | 2G | Trivy DB parsing and JSON output can be memory-heavy; image builds run in the host daemon, not this container. |
+
+These are `deploy.resources.limits` values honoured by Docker Compose and can be inspected with `docker stats`. PID limits and short-lived file logging are also set to contain accidental runaway processes/log growth. They limit resource exhaustion, **not** the privilege granted by the Docker socket.
+
+### Local-only versus production
+
+- **Local Compose:** full UI, Better Auth, PostgreSQL, Dockerfile build, real Trivy scans, history and reports.
+- **Render/Vercel:** authentication, dashboard, PostgreSQL, history, reports and authenticated report ingestion only. No Docker socket, no arbitrary Dockerfile builds, no Trivy process, no `SCANNER_SERVICE_TOKEN` and no scanner page controls.
+
+---
+
 ## 7. Local installation (Windows PowerShell)
 
 ### 7.1 Prerequisites
 
-Install:
+For the recommended Compose workflow (section 6.1) you only need **Docker and Docker Compose**. The manual host-development instructions below are kept for compatibility and require:
 
 - Node.js 20.9 or newer: <https://nodejs.org/>
 - Python 3.10 or newer: <https://www.python.org/downloads/>
@@ -267,11 +349,12 @@ DATABASE_URL="postgresql://postgres:your-postgres-password@localhost:5432/docker
 
 ### 8.2 Apply migrations
 
-The repository contains three migrations:
+The repository contains four migrations:
 
 1. `init` — `Scan` and `Vulnerability` tables
 2. `add_better_auth` — `user`, `session`, `account` and `verification` tables
 3. `add_dockerfile_report_fields` — optional `projectName` and `configFindings` columns on `Scan`
+4. `add_scan_owner` — nullable `userId` and ownership index for per-user isolation
 
 Apply them with:
 

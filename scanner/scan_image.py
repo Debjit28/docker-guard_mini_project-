@@ -279,7 +279,16 @@ def normalize_api_url(api_url: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ScannerError("API URL must start with http:// or https://")
-    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+    # Local loopback is always allowed. DOCKERGUARD_INSECURE_API_HOSTS is a
+    # narrow opt-in for internal Compose hostnames only; it must never be set
+    # on a public deployment because the bearer token would cross an
+    # unencrypted network. The default behaviour is unchanged.
+    plain_http_hosts = {"localhost", "127.0.0.1", "::1"}
+    for host in os.environ.get("DOCKERGUARD_INSECURE_API_HOSTS", "").split(","):
+        host = host.strip().lower()
+        if host:
+            plain_http_hosts.add(host)
+    if parsed.scheme != "https" and (parsed.hostname or "").lower() not in plain_http_hosts:
         raise ScannerError("A deployed API URL must use https:// so the bearer token is protected in transit.")
     if parsed.path in {"", "/"}:
         return f"{value}/api/scans"
